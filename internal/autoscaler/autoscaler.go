@@ -20,6 +20,8 @@ type Runner struct {
 	Name      string
 	ID        int
 	JITConfig string
+	// Addr is the IP address the runner's requests come from. List sets it.
+	Addr string
 }
 
 // Backend runs runners. Docker ships first; Levelrail and VMs come later.
@@ -48,12 +50,18 @@ type Config struct {
 	MaxRunners int
 	// NewSuffix makes runner names unique. Defaults to 8 random characters.
 	NewSuffix func() string
-	Logger    *slog.Logger
+	// Jobs, when set, gets after every poll each runner's address and the
+	// repository ("owner/name") it is running a job for, empty until its job
+	// starts. The cache scopes requests with it.
+	Jobs   func(byAddr map[string]string)
+	Logger *slog.Logger
 }
 
 type tracked struct {
 	id   int
 	busy bool
+	addr string
+	repo string
 }
 
 // Scaler implements listener.Scaler. The listener never calls Scale concurrently,
@@ -90,7 +98,29 @@ func (s *Scaler) Scale(ctx context.Context, msg *scaleset.RunnerScaleSetMessage)
 	if err := s.reconcile(ctx); err != nil {
 		return err
 	}
-	return s.converge(ctx)
+	if err := s.converge(ctx); err != nil {
+		return err
+	}
+	return s.publishJobs(ctx)
+}
+
+// publishJobs lists runners again before reporting jobs: a runner that exited
+// during converge may have handed its address to a runner just started.
+func (s *Scaler) publishJobs(ctx context.Context) error {
+	if s.cfg.Jobs == nil {
+		return nil
+	}
+	if err := s.reconcile(ctx); err != nil {
+		return err
+	}
+	byAddr := map[string]string{}
+	for _, r := range s.runners {
+		if r.addr != "" {
+			byAddr[r.addr] = r.repo
+		}
+	}
+	s.cfg.Jobs(byAddr)
+	return nil
 }
 
 // Runners returns the names of the runners the scaler tracks, sorted. Like
@@ -114,6 +144,7 @@ func (s *Scaler) handle(ctx context.Context, msg *scaleset.RunnerScaleSetMessage
 	for _, job := range msg.JobStartedMessages {
 		if r, ok := s.runners[job.RunnerName]; ok {
 			r.busy = true
+			r.repo = job.OwnerName + "/" + job.RepositoryName
 		}
 	}
 	for _, job := range msg.JobCompletedMessages {
@@ -142,10 +173,13 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 	live := make(map[string]bool, len(running))
 	for _, r := range running {
 		live[r.Name] = true
-		if _, ok := s.runners[r.Name]; !ok {
-			s.runners[r.Name] = &tracked{id: r.ID}
+		t, ok := s.runners[r.Name]
+		if !ok {
+			t = &tracked{id: r.ID}
+			s.runners[r.Name] = t
 			s.cfg.Logger.Info("adopted running runner", "runner", r.Name)
 		}
+		t.addr = r.Addr
 	}
 	for name, r := range s.runners {
 		if live[name] {

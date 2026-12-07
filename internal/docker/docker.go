@@ -38,6 +38,8 @@ type Config struct {
 	// NanoCPUs and Memory cap each runner. Zero means no limit.
 	NanoCPUs int64
 	Memory   int64
+	// Env adds KEY=value variables to every runner, such as the cache's ACTIONS_RESULTS_URL.
+	Env []string
 }
 
 // Backend implements autoscaler.Backend.
@@ -86,8 +88,8 @@ func (b *Backend) Pull(ctx context.Context) error {
 func (b *Backend) Start(ctx context.Context, r autoscaler.Runner) error {
 	spec := map[string]any{
 		"Image": b.cfg.Image,
-		// The entrypoint unsets this before the job starts.
-		"Env": []string{"FREELANE_JIT_CONFIG=" + r.JITConfig},
+		// The entrypoint unsets the JIT config before the job starts.
+		"Env": append([]string{"FREELANE_JIT_CONFIG=" + r.JITConfig}, b.cfg.Env...),
 		"Labels": map[string]string{
 			ownerLabel:    b.cfg.Owner,
 			runnerIDLabel: strconv.Itoa(r.ID),
@@ -97,6 +99,9 @@ func (b *Backend) Start(ctx context.Context, r autoscaler.Runner) error {
 			"NetworkMode": b.cfg.Network,
 			"NanoCpus":    b.cfg.NanoCPUs,
 			"Memory":      b.cfg.Memory,
+			// Without raw sockets a job can't spoof another runner's address,
+			// which the cache uses to tell jobs apart. Ping still works.
+			"CapDrop": []string{"NET_RAW"},
 		},
 	}
 	if err := b.do(ctx, http.MethodPost, "/containers/create", url.Values{"name": {r.Name}}, spec, nil); err != nil {
@@ -132,8 +137,11 @@ func (b *Backend) List(ctx context.Context) ([]autoscaler.Runner, error) {
 		return nil, fmt.Errorf("encoding filters: %w", err)
 	}
 	var containers []struct {
-		Names  []string
-		Labels map[string]string
+		Names           []string
+		Labels          map[string]string
+		NetworkSettings struct {
+			Networks map[string]struct{ IPAddress string }
+		}
 	}
 	err = b.do(ctx, http.MethodGet, "/containers/json", url.Values{"filters": {string(filters)}}, nil, func(body io.Reader) error {
 		return json.NewDecoder(body).Decode(&containers)
@@ -147,9 +155,21 @@ func (b *Backend) List(ctx context.Context) ([]autoscaler.Runner, error) {
 			continue
 		}
 		id, _ := strconv.Atoi(c.Labels[runnerIDLabel]) // 0 just skips deregistering
-		runners = append(runners, autoscaler.Runner{Name: strings.TrimPrefix(c.Names[0], "/"), ID: id})
+		runners = append(runners, autoscaler.Runner{
+			Name: strings.TrimPrefix(c.Names[0], "/"),
+			ID:   id,
+			Addr: c.NetworkSettings.Networks[b.network()].IPAddress,
+		})
 	}
 	return runners, nil
+}
+
+// network is the name Docker lists the runners' network under.
+func (b *Backend) network() string {
+	if b.cfg.Network == "" {
+		return "bridge"
+	}
+	return b.cfg.Network
 }
 
 type statusError struct {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/actions/scaleset"
@@ -45,11 +47,16 @@ func (f *fakeGitHub) RemoveRunner(_ context.Context, id int64) error {
 type fakeBackend struct {
 	running      map[string]Runner
 	startFailure error
+	onStart      func(r *Runner)
 }
 
 func (f *fakeBackend) Start(_ context.Context, r Runner) error {
 	if f.startFailure != nil {
 		return f.startFailure
+	}
+	r.Addr = "10.0.0." + strings.TrimPrefix(r.Name, "pool-")
+	if f.onStart != nil {
+		f.onStart(&r)
 	}
 	f.running[r.Name] = r
 	return nil
@@ -63,7 +70,7 @@ func (f *fakeBackend) Remove(_ context.Context, name string) error {
 func (f *fakeBackend) List(context.Context) ([]Runner, error) {
 	runners := make([]Runner, 0, len(f.running))
 	for _, r := range f.running {
-		runners = append(runners, Runner{Name: r.Name, ID: r.ID})
+		runners = append(runners, Runner{Name: r.Name, ID: r.ID, Addr: r.Addr})
 	}
 	return runners, nil
 }
@@ -128,7 +135,7 @@ func TestScaleStartsRunnerWithItsOwnJITConfig(t *testing.T) {
 	if err := scaler.Scale(t.Context(), stats(1)); err != nil {
 		t.Fatal(err)
 	}
-	want := Runner{Name: "pool-1", ID: 1, JITConfig: "jit-pool-1"}
+	want := Runner{Name: "pool-1", ID: 1, JITConfig: "jit-pool-1", Addr: "10.0.0.1"}
 	if got := backend.running["pool-1"]; got != want {
 		t.Fatalf("runner = %+v, want %+v", got, want)
 	}
@@ -301,5 +308,64 @@ func TestRunnersListsTrackedRunnersByName(t *testing.T) {
 	}
 	if got := scaler.Runners(); !slices.Equal(got, []string{"pool-1", "pool-2"}) {
 		t.Fatalf("Runners() = %v, want [pool-1 pool-2]", got)
+	}
+}
+
+func TestScaleReportsTheRepositoryEachBusyRunnerAddressServes(t *testing.T) {
+	scaler, _, _ := newTestScaler(0, 5)
+	var published map[string]string
+	scaler.cfg.Jobs = func(byAddr map[string]string) { published = byAddr }
+	if err := scaler.Scale(t.Context(), stats(2)); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"10.0.0.1": "", "10.0.0.2": ""}; !maps.Equal(published, want) {
+		t.Fatalf("jobs = %v, want runners without repositories before a job starts", published)
+	}
+	started := stats(2)
+	started.JobStartedMessages = []*scaleset.JobStarted{{
+		RunnerName:     "pool-2",
+		JobMessageBase: scaleset.JobMessageBase{OwnerName: "my-org", RepositoryName: "app"},
+	}}
+	if err := scaler.Scale(t.Context(), started); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"10.0.0.1": "", "10.0.0.2": "my-org/app"}; !maps.Equal(published, want) {
+		t.Fatalf("jobs = %v, want %v", published, want)
+	}
+	done := stats(1)
+	done.JobCompletedMessages = []*scaleset.JobCompleted{{RunnerName: "pool-2"}}
+	if err := scaler.Scale(t.Context(), done); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"10.0.0.1": ""}; !maps.Equal(published, want) {
+		t.Fatalf("jobs = %v, want %v after the job completes", published, want)
+	}
+}
+
+func TestScaleNeverReportsAnAddressAnExitedRunnerHandedOn(t *testing.T) {
+	scaler, _, backend := newTestScaler(0, 5)
+	var published map[string]string
+	scaler.cfg.Jobs = func(byAddr map[string]string) { published = byAddr }
+	if err := scaler.Scale(t.Context(), stats(1)); err != nil {
+		t.Fatal(err)
+	}
+	started := stats(1)
+	started.JobStartedMessages = []*scaleset.JobStarted{{
+		RunnerName:     "pool-1",
+		JobMessageBase: scaleset.JobMessageBase{OwnerName: "my-org", RepositoryName: "app"},
+	}}
+	if err := scaler.Scale(t.Context(), started); err != nil {
+		t.Fatal(err)
+	}
+	// pool-1 exits while the next runner starts, and Docker reuses its address.
+	backend.onStart = func(r *Runner) {
+		delete(backend.running, "pool-1")
+		r.Addr = "10.0.0.1"
+	}
+	if err := scaler.Scale(t.Context(), stats(2)); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"10.0.0.1": ""}; !maps.Equal(published, want) {
+		t.Fatalf("jobs = %v, want the address to belong to the new runner, with no job yet", published)
 	}
 }

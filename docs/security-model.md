@@ -47,6 +47,13 @@ you. It sends a strict Content Security Policy, and only links to GitHub runs
 whose repository and run ID it can validate, since job fields come from GitHub
 payloads.
 
+With the [Actions cache](cache.md) on, `freelaned` scopes each cache call to the
+repository GitHub's scale set says the runner is working for, and to the branch
+scopes in the job's runtime token, which it checks with GitHub. Runner
+containers drop `NET_RAW` so a job can't take another runner's address. The
+cache puts runners on a network with `freelaned`, so the dashboard refuses
+requests from runner addresses.
+
 ## Non-Goals
 
 Freelane does not create provider accounts, bypass quotas, or hide usage from CI

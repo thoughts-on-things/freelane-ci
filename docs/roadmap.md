@@ -14,6 +14,7 @@
 - Ephemeral runner image and JIT broker for self-hosted pools
 - `freelaned` autoscaler: one runner container per job through GitHub runner scale sets
 - Live dashboard and API for the autoscaled pool
+- Built-in Actions cache for autoscaled pools, on disk or S3-compatible storage
 
 ## Next
 
