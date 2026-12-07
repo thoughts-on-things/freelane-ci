@@ -22,7 +22,7 @@ test("machines shows each runner and the configuration that sets the pool", asyn
   );
   const config = page.getByRole("region", { name: "configuration" });
   await expect(config).toContainText("FREELANE_MAX_RUNNERS");
-  await expect(config).toContainText("not set");
+  await expect(config).toContainText("FREELANE_RUNNER_NETWORK");
 });
 
 test("a job splits its time and links to its run on github", async ({ page }) => {

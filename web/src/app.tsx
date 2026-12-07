@@ -70,6 +70,7 @@ function Root() {
           </LiveContext.Provider>
         ) : (
           <Page
+            mode="freelane"
             verdict={
               status === "offline"
                 ? {
@@ -97,7 +98,10 @@ export const router = createRouter({
     createRoute({ getParentRoute: () => root, path: "/jobs/$jobId", component: JobPage }),
   ]),
   defaultNotFoundComponent: () => (
-    <Page verdict={{ tone: "ok", title: "nothing here", tail: ".", sub: "press 1 for now." }} />
+    <Page
+      mode="404"
+      verdict={{ tone: "ok", title: "nothing here", tail: ".", sub: "press 1 for now." }}
+    />
   ),
 });
 

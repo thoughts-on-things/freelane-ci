@@ -3,11 +3,12 @@ import { isLive, ms, nowVerdict } from "../fleet/derive";
 import { type Problem, Problem_Kind } from "../gen/freelane/v1/fleet_pb";
 import { useLive } from "../live";
 import { Action, buttonClass, Kbd } from "../ui/atoms";
+import { HeaderRow } from "../ui/FactRow";
 import type { Key } from "../ui/keys";
 import { Page } from "../ui/Page";
 import { Panel } from "../ui/Panel";
 import { ProblemRow } from "../ui/ProblemRow";
-import { clock, JobRow, PoolTrack } from "./rows";
+import { clock, JobRow, PoolTrack, peak } from "./rows";
 
 const recentShown = 5;
 
@@ -47,6 +48,7 @@ export function NowPage() {
 
   return (
     <Page
+      mode="now"
       verdict={nowVerdict(fleet, now)}
       keys={keys}
       actions={
@@ -81,13 +83,14 @@ export function NowPage() {
 
       {live.length > 0 && (
         <Panel title="in progress">
+          <HeaderRow label="job" note="runner" value="time" />
           {live.map((job) => (
             <JobRow key={String(job.id)} job={job} now={now} />
           ))}
         </Panel>
       )}
 
-      <Panel title="load" meta="last 60 min">
+      <Panel title="load" meta={peak(fleet)}>
         <PoolTrack fleet={fleet} />
         {recent.length > 0 && (
           <button
@@ -99,6 +102,7 @@ export function NowPage() {
             {recentOpen ? "[−] recent jobs" : `[+] recent jobs · ${recent.length}`}
           </button>
         )}
+        {recentOpen && <HeaderRow label="job" note="result" value="time" />}
         {recentOpen && recent.map((job) => <JobRow key={String(job.id)} job={job} now={now} />)}
       </Panel>
     </Page>

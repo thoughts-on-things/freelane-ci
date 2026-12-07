@@ -14,11 +14,14 @@ export const globalKeys = [
 
 // Page is the anatomy every screen shares: a verdict, panels of rows, and the keys.
 export function Page({
+  mode,
   verdict,
   actions,
   keys = [],
   children,
 }: {
+  // The screen's name in the status line.
+  mode: string;
   verdict: VerdictValue;
   actions?: ReactNode;
   keys?: Key[];
@@ -29,7 +32,7 @@ export function Page({
   const started = ms(live?.fleet.startedAt);
   const aside =
     live && started !== undefined
-      ? `${live.fleet.pool?.name ?? "freelaned"} · up ${duration(live.now - started)}`
+      ? `${live.fleet.pool?.name ?? "freelaned"} · up ${duration(live.now - started)} · ${new Date(live.now).toTimeString().slice(0, 8)}`
       : undefined;
   return (
     <>
@@ -40,7 +43,12 @@ export function Page({
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
       {children}
-      <Keybar keys={[...keys, ...globalKeys]} aside={aside} />
+      <Keybar
+        mode={mode}
+        attn={verdict.tone === "attn"}
+        keys={[...keys, ...globalKeys]}
+        aside={aside}
+      />
     </>
   );
 }

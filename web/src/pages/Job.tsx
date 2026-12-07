@@ -6,6 +6,7 @@ import { FactRow } from "../ui/FactRow";
 import type { Key } from "../ui/keys";
 import { Page } from "../ui/Page";
 import { Panel } from "../ui/Panel";
+import { jobMark } from "./rows";
 
 function parseId(raw: string): bigint | undefined {
   return /^\d{1,19}$/.test(raw) ? BigInt(raw) : undefined;
@@ -23,6 +24,7 @@ export function JobPage() {
   if (!job) {
     return (
       <Page
+        mode="job"
         verdict={{
           tone: "ok",
           title: "job not found",
@@ -47,6 +49,7 @@ export function JobPage() {
 
   return (
     <Page
+      mode="job"
       verdict={jobVerdict(job, fleet, now)}
       keys={keys}
       actions={
@@ -65,11 +68,12 @@ export function JobPage() {
             value={duration(p.ms)}
             share={total ? Math.round((p.ms / total) * 100) : 0}
             tone={live && i === parts.length - 1 ? "run" : "plain"}
+            mark={<span className="text-ink/40">{i + 1}</span>}
           />
         ))}
       </Panel>
       <Panel title="job">
-        <FactRow label="repository" value={job.repository} />
+        <FactRow label="repository" value={job.repository} mark={jobMark(job)} />
         <FactRow label="workflow" value={job.workflow} note={job.event} />
         <FactRow label="job" value={job.name} />
         {job.runner && <FactRow label="runner" value={job.runner} />}
