@@ -1624,7 +1624,7 @@ var import_yaml4 = require("yaml");
 // schemas/freelane.schema.json
 var freelane_schema_default = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
-  $id: "https://freelane-ci.dev/schemas/freelane.schema.json",
+  $id: "https://raw.githubusercontent.com/thoughts-on-things/freelane-ci/main/schemas/freelane.schema.json",
   title: "Freelane CI config",
   type: "object",
   required: ["version", "providers", "jobs"],

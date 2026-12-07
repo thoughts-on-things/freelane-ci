@@ -7,19 +7,19 @@ import { applySelfHostedCapacity, routeContextFromEvent, withoutRunnerState } fr
 import type { FreelaneConfig, ProviderConfig, RouteContext } from "../src/types";
 
 const privateRepo: RouteContext = { repositoryPrivate: true, forkPullRequest: false };
-const labels = ["self-hosted", "linux", "x64", "freelane-netcup"];
+const labels = ["self-hosted", "linux", "x64", "freelane-homelab"];
 
-function config(netcup: Partial<ProviderConfig> = {}): FreelaneConfig {
+function config(homelab: Partial<ProviderConfig> = {}): FreelaneConfig {
   return {
     version: 1,
     providers: {
-      netcup: { kind: "self_hosted", labels, os: "linux", vcpu: 2, ...netcup },
+      homelab: { kind: "self_hosted", labels, os: "linux", vcpu: 2, ...homelab },
       blacksmith: { enabled: true, free_minutes_per_month: 3000 },
       github: { enabled: true }
     },
     jobs: {
-      test: { os: "linux", estimate_minutes: 5, providers: ["netcup", "blacksmith", "github"] },
-      deploy: { os: "linux", estimate_minutes: 5, providers: ["netcup", "github"] }
+      test: { os: "linux", estimate_minutes: 5, providers: ["homelab", "blacksmith", "github"] },
+      deploy: { os: "linux", estimate_minutes: 5, providers: ["homelab", "github"] }
     }
   };
 }
@@ -28,21 +28,21 @@ describe("self_hosted routing", () => {
   it("routes to the pool while a runner is free", () => {
     const decision = resolveFreelane(config({ free_slots: 1 }), "test", privateRepo);
 
-    expect(decision.provider).toBe("netcup");
+    expect(decision.provider).toBe("homelab");
     expect(decision.runner).toEqual(labels);
     expect(decision.runsOnJson).toBe(JSON.stringify(labels));
-    expect(decision.reason).toBe("selected self-hosted netcup with a free runner");
+    expect(decision.reason).toBe("selected self-hosted homelab with a free runner");
   });
 
   it("falls through the chain when the pool is busy", () => {
     const decision = resolveFreelane(config({ free_slots: 0 }), "test", privateRepo);
 
     expect(decision.provider).toBe("blacksmith");
-    expect(decision.reason).toContain("netcup skipped: no free runner");
+    expect(decision.reason).toContain("homelab skipped: no free runner");
   });
 
   it("lets jobs wait for a busy runner up to max_queue", () => {
-    expect(resolveFreelane(config({ free_slots: 0, max_queue: 1 }), "test", privateRepo).provider).toBe("netcup");
+    expect(resolveFreelane(config({ free_slots: 0, max_queue: 1 }), "test", privateRepo).provider).toBe("homelab");
   });
 
   it.each<[string, RouteContext, string]>([
@@ -52,18 +52,18 @@ describe("self_hosted routing", () => {
     const decision = resolveFreelane(config({ free_slots: 3 }), "test", context);
 
     expect(decision.provider).toBe("blacksmith");
-    expect(decision.reason).toContain(`netcup skipped: ${reason}`);
+    expect(decision.reason).toContain(`homelab skipped: ${reason}`);
   });
 
   it("allows public repositories only when opted in", () => {
-    expect(resolveFreelane(config({ free_slots: 1, allow_public: true }), "test", { repositoryPrivate: false }).provider).toBe("netcup");
+    expect(resolveFreelane(config({ free_slots: 1, allow_public: true }), "test", { repositoryPrivate: false }).provider).toBe("homelab");
   });
 
   it("skips the pool for Docker jobs and other platforms", () => {
     const base = config({ free_slots: 1 });
-    base.jobs.docker = { os: "linux", needs_docker: true, providers: ["netcup", "github"] };
-    base.jobs.windows = { os: "windows", providers: ["netcup", "github"] };
-    base.jobs.big = { os: "linux", min_vcpu: 8, providers: ["netcup", "github"] };
+    base.jobs.docker = { os: "linux", needs_docker: true, providers: ["homelab", "github"] };
+    base.jobs.windows = { os: "windows", providers: ["homelab", "github"] };
+    base.jobs.big = { os: "linux", min_vcpu: 8, providers: ["homelab", "github"] };
 
     expect(resolveFreelane(base, "docker", privateRepo).reason).toContain("job needs Docker");
     expect(resolveFreelane(base, "windows", privateRepo).runner).toBe("windows-latest");
@@ -73,12 +73,12 @@ describe("self_hosted routing", () => {
   it("uses one slot per planned job", () => {
     const plan = planFreelane(config({ free_slots: 1 }), ["test", "deploy"], privateRepo);
 
-    expect(plan.decisions.map((decision) => decision.provider)).toEqual(["netcup", "github"]);
+    expect(plan.decisions.map((decision) => decision.provider)).toEqual(["homelab", "github"]);
   });
 
   it("falls back to max_concurrency without live state", () => {
     expect(resolveFreelane(config({ max_concurrency: 0 }), "test", privateRepo).provider).toBe("blacksmith");
-    expect(resolveFreelane(config(), "test", privateRepo).provider).toBe("netcup");
+    expect(resolveFreelane(config(), "test", privateRepo).provider).toBe("homelab");
   });
 });
 
@@ -133,7 +133,7 @@ describe("applySelfHostedCapacity", () => {
       fetchImpl: fetchFor(runners, seen)
     });
 
-    expect(next.providers.netcup.free_slots).toBe(1);
+    expect(next.providers.homelab.free_slots).toBe(1);
     expect(seen.some((url) => url.includes("/orgs/acme/actions/runners"))).toBe(true);
   });
 
@@ -144,10 +144,10 @@ describe("applySelfHostedCapacity", () => {
       fetchImpl: fetchFor({ runners: [] })
     });
 
-    expect(next.providers.netcup.free_slots).toBe(0);
+    expect(next.providers.homelab.free_slots).toBe(0);
     expect(resolveFreelane(next, "test", privateRepo).provider).toBe("blacksmith");
-    expect(withoutRunnerState(config({ require_runner_state: true })).providers.netcup.free_slots).toBe(0);
-    expect(withoutRunnerState(config()).providers.netcup.free_slots).toBeUndefined();
+    expect(withoutRunnerState(config({ require_runner_state: true })).providers.homelab.free_slots).toBe(0);
+    expect(withoutRunnerState(config()).providers.homelab.free_slots).toBeUndefined();
   });
 
   it("uses max_concurrency minus active jobs without a runners token", async () => {
@@ -157,7 +157,7 @@ describe("applySelfHostedCapacity", () => {
       fetchImpl: fetchFor({ runners: [] })
     });
 
-    expect(next.providers.netcup.free_slots).toBe(1);
+    expect(next.providers.homelab.free_slots).toBe(1);
   });
 });
 
@@ -166,7 +166,7 @@ describe("self_hosted schema", () => {
 
   it("requires labels or a runner", () => {
     const base = { version: 1, jobs: { test: { os: "linux" } } };
-    expect(validate({ ...base, providers: { netcup: { kind: "self_hosted" } } })).toBe(false);
-    expect(validate({ ...base, providers: { netcup: { kind: "self_hosted", labels, max_queue: 1 } } })).toBe(true);
+    expect(validate({ ...base, providers: { homelab: { kind: "self_hosted" } } })).toBe(false);
+    expect(validate({ ...base, providers: { homelab: { kind: "self_hosted", labels, max_queue: 1 } } })).toBe(true);
   });
 });
