@@ -13,7 +13,7 @@ export function MachinesPage() {
 
   return (
     <Page verdict={machinesVerdict(fleet)}>
-      <Panel title="busy runners · 60 min">
+      <Panel title="busy runners" meta="last 60 min">
         <PoolTrack fleet={fleet} />
       </Panel>
 
@@ -28,6 +28,7 @@ export function MachinesPage() {
               note={`${job.repository} · ${job.name}`}
               value={up}
               tone="run"
+              live
               to="/jobs/$jobId"
               params={{ jobId: String(job.id) }}
             />
@@ -43,7 +44,7 @@ export function MachinesPage() {
         {fleet.runners.length === 0 && <Quiet>no runners up. one starts when a job arrives.</Quiet>}
       </Panel>
 
-      <Panel title={`configuration · ${pool?.backend ?? "backend"}`}>
+      <Panel title="configuration" meta={pool?.backend}>
         {pool?.settings.map((s) => (
           <FactRow key={s.name} label={s.help} note={s.name} value={s.value || "not set"} />
         ))}

@@ -57,7 +57,7 @@ export function JobPage() {
         )
       }
     >
-      <Panel title={`time · ${duration(total)}`}>
+      <Panel title="time" meta={duration(total)}>
         {parts.map((p, i) => (
           <FactRow
             key={p.label}

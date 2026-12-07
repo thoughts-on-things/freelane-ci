@@ -6,7 +6,7 @@
   --color-*: initial;
   --color-ink: #e6e7e9;
   --color-dim: #9a9da2;
-  --color-ground: #060708;
+  --color-ground: #07080a;
   --color-attn: #f2c46d;
   --color-run: #7db3ff;
   --color-ok: #8fe0b8;
@@ -17,7 +17,6 @@
   --ease-out-expo: cubic-bezier(0.2, 0.7, 0.2, 1);
   --animate-rise: rise 550ms var(--ease-out-expo) both;
   --animate-pulse: pulse 2.2s ease-out infinite;
-  --animate-drift: drift 22s ease-in-out infinite alternate;
 
   @keyframes rise {
     from {
@@ -32,11 +31,6 @@
     }
     to {
       box-shadow: 0 0 0 10px transparent;
-    }
-  }
-  @keyframes drift {
-    to {
-      transform: translate(9%, 7%) scale(1.18);
     }
   }
 }
@@ -59,33 +53,17 @@
   }
 }
 
-/* Glass: a panel lit from above, floating on the drifting field. Its edge
-   catches the light on the top left and fades out, like a lens. */
+/* Glass is only for what floats over the page: the bars and the palette. */
 @utility glass {
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.065), rgb(255 255 255 / 0.02));
-  backdrop-filter: blur(26px) saturate(160%);
-  border: 1px solid rgb(255 255 255 / 0.06);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.11),
-    0 30px 60px -30px rgb(0 0 0 / 0.85);
-  &::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    pointer-events: none;
-    background: linear-gradient(
-      150deg,
-      rgb(255 255 255 / 0.28),
-      rgb(255 255 255 / 0.04) 35%,
-      transparent 60%,
-      rgb(255 255 255 / 0.08)
-    );
-    mask:
-      linear-gradient(#000 0 0) content-box exclude,
-      linear-gradient(#000 0 0);
-  }
+  background: rgb(7 8 10 / 0.72);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* Frame: a hairline box with its title set in the border, like a TUI fieldset. */
+@utility frame {
+  border-width: 1px;
+  border-style: solid;
+  background: rgb(230 231 233 / 0.015);
 }
 
 /* Rows rise one after another. Browsers without sibling-index() show them together. */
@@ -95,27 +73,79 @@
   }
 }
 
-/* Sheen: light crosses glass under the pointer. */
-@utility sheen {
+/* Cursor: the row under the pointer or focus is selected, as in a terminal list. */
+@utility cursor-row {
   position: relative;
-  overflow: hidden;
-  &::after {
-    content: "";
+  transition: background-color 160ms ease;
+  &::before {
+    content: "›";
     position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(
-      110deg,
-      transparent 35%,
-      rgb(255 255 255 / 0.09) 50%,
-      transparent 65%
-    );
-    transform: translateX(-100%);
-    transition: transform 800ms ease;
+    left: 2px;
+    color: var(--color-run);
+    opacity: 0;
+    transform: translateX(-4px);
+    transition:
+      opacity 160ms ease,
+      transform 220ms var(--ease-out-expo);
   }
-  &:hover::after {
-    transform: translateX(100%);
+  &:hover,
+  &:focus-visible {
+    background: rgb(230 231 233 / 0.05);
+    outline: none;
   }
+  &:hover::before,
+  &:focus-visible::before {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Spinner: a braille spinner for work in progress, as terminal tools draw it. */
+@utility spinner {
+  &::after {
+    content: "⠋";
+    display: inline-block;
+    width: 1ch;
+    animation: spin 960ms steps(1) infinite;
+  }
+}
+
+@keyframes spin {
+  0% {
+    content: "⠋";
+  }
+  10% {
+    content: "⠙";
+  }
+  20% {
+    content: "⠹";
+  }
+  30% {
+    content: "⠸";
+  }
+  40% {
+    content: "⠼";
+  }
+  50% {
+    content: "⠴";
+  }
+  60% {
+    content: "⠦";
+  }
+  70% {
+    content: "⠧";
+  }
+  80% {
+    content: "⠇";
+  }
+  90% {
+    content: "⠏";
+  }
+}
+
+/* Meter: a segmented bar in the current color, like a TUI gauge. */
+@utility meter {
+  background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 7px);
 }
 
 /* Flow: live values move to the next sample. */

@@ -22,32 +22,35 @@ export function TopBar({
     { to: "/machines", n: "2", label: "machines" },
   ] as const;
   return (
-    <nav
-      aria-label="Main"
-      className="glass relative flex h-[52px] items-center gap-1 rounded-[14px] pr-3.5 pl-4"
-    >
-      <span className="mr-2 font-semibold sm:mr-3.5">
-        freelane{scope && <span className="hidden text-ink/45 sm:inline">@{scope}</span>}
-      </span>
-      {tabs.map((tab) => (
-        <Link
-          key={tab.to}
-          to={tab.to}
-          activeOptions={{ exact: true }}
-          className="inline-flex h-8 items-center gap-2 rounded-[9px] px-2 sm:px-3 text-dim transition-colors duration-200 hover:text-ink data-[status=active]:bg-ink/9 data-[status=active]:text-ink data-[status=active]:shadow-[inset_0_1px_0_rgb(255_255_255/0.12)]"
-        >
-          <span className="text-[11px] text-ink/45">{tab.n}</span>
-          {tab.label}
-          {"badge" in tab && tab.badge && (
-            <span className="text-[11px] text-attn">{tab.badge}</span>
-          )}
-        </Link>
-      ))}
-      <span className="flex-1" />
-      <span role="status" className="inline-flex items-center gap-2 text-[12px] text-dim">
-        <span className={`size-1.5 rounded-full ${status[state].dot}`} />
-        {status[state].label}
-      </span>
-    </nav>
+    <header className="glass sticky top-0 z-10 border-ink/8 border-b">
+      <nav
+        aria-label="Main"
+        className="mx-auto flex h-12 max-w-[1080px] items-stretch gap-1 px-4 sm:px-6"
+      >
+        <span className="mr-3 flex items-center font-semibold sm:mr-5">
+          freelane
+          {scope && <span className="hidden font-normal text-ink/45 sm:inline">@{scope}</span>}
+        </span>
+        {tabs.map((tab) => (
+          <Link
+            key={tab.to}
+            to={tab.to}
+            activeOptions={{ exact: true }}
+            className="relative flex items-center gap-2 px-2 text-dim transition-colors duration-150 after:absolute after:inset-x-2 after:-bottom-px after:h-px after:bg-ink after:opacity-0 after:transition-opacity hover:text-ink data-[status=active]:text-ink data-[status=active]:after:opacity-100 sm:px-3 sm:after:inset-x-3"
+          >
+            <span className="text-[11px] text-ink/45">{tab.n}</span>
+            {tab.label}
+            {"badge" in tab && tab.badge && (
+              <span className="text-[11px] text-attn">{tab.badge}</span>
+            )}
+          </Link>
+        ))}
+        <span className="flex-1" />
+        <span role="status" className="flex items-center gap-2 text-[12px] text-dim">
+          <span className={`size-1.5 rounded-full ${status[state].dot}`} />
+          {status[state].label}
+        </span>
+      </nav>
+    </header>
   );
 }

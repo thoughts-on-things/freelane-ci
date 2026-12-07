@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import type { Verdict as VerdictValue } from "../fleet/derive";
+import { type ReactNode, useContext } from "react";
+import { duration, ms, type Verdict as VerdictValue } from "../fleet/derive";
+import { LiveContext } from "../live";
 import { Keybar } from "./Keybar";
 import { type Key, useKeys } from "./keys";
 import { Verdict } from "./Verdict";
@@ -24,16 +25,22 @@ export function Page({
   children?: ReactNode;
 }) {
   useKeys(keys);
+  const live = useContext(LiveContext);
+  const started = ms(live?.fleet.startedAt);
+  const aside =
+    live && started !== undefined
+      ? `${live.fleet.pool?.name ?? "freelaned"} · up ${duration(live.now - started)}`
+      : undefined;
   return (
     <>
-      <div className="flex flex-wrap items-end gap-4 px-1 pt-2">
+      <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-[min(320px,100%)] flex-1">
           <Verdict verdict={verdict} />
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
       {children}
-      <Keybar keys={[...keys, ...globalKeys]} />
+      <Keybar keys={[...keys, ...globalKeys]} aside={aside} />
     </>
   );
 }

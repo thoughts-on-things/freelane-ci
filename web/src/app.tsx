@@ -61,13 +61,9 @@ function Root() {
   );
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <div aria-hidden className="pointer-events-none fixed inset-0">
-        <span className="absolute -top-[260px] -left-[160px] size-[620px] animate-drift rounded-full bg-[#2e4bff] opacity-50 blur-[90px]" />
-        <span className="absolute -right-[140px] -bottom-[220px] size-[520px] animate-drift rounded-full bg-[#00b3a1] opacity-50 blur-[90px] [animation-delay:-9s]" />
-      </div>
-      <main className="relative mx-auto flex max-w-[1080px] flex-col gap-[30px] px-4 pt-5 pb-7 sm:px-6">
-        <TopBar scope={fleet?.pool?.scope} problems={fleet?.problems.length ?? 0} state={status} />
+    <div className="min-h-dvh">
+      <TopBar scope={fleet?.pool?.scope} problems={fleet?.problems.length ?? 0} state={status} />
+      <main className="mx-auto flex max-w-[1080px] flex-col gap-8 px-4 pt-9 pb-24 sm:px-6">
         {fleet ? (
           <LiveContext.Provider value={{ fleet, now, openPalette: () => setPalette(true) }}>
             <Outlet />

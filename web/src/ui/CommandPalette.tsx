@@ -52,10 +52,10 @@ export function CommandPalette({
   return (
     <Dialog.Root open={open} onOpenChange={change}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-ground/40 backdrop-blur-sm" />
+        <Dialog.Overlay className="fixed inset-0 bg-ground/55 backdrop-blur-[2px]" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="glass fixed top-[14vh] left-1/2 w-[min(620px,calc(100vw-32px))] -translate-x-1/2 animate-rise overflow-hidden rounded-2xl bg-ground/60"
+          className="glass fixed top-[14vh] left-1/2 w-[min(620px,calc(100vw-32px))] -translate-x-1/2 animate-rise overflow-hidden rounded-lg border border-ink/15 shadow-[0_24px_80px_-24px_rgb(0_0_0/0.9)]"
         >
           <Dialog.Title className="sr-only">Command</Dialog.Title>
           <div className="flex items-center gap-2.5 border-ink/7 border-b px-4 py-3.5">
@@ -90,7 +90,7 @@ export function CommandPalette({
                 onMouseMove={() => setActive(i)}
                 onClick={() => run(command)}
                 onKeyDown={onKeyDown}
-                className={`flex h-[38px] cursor-pointer items-center gap-3 rounded-[9px] px-2.5 ${i === active ? "bg-ink/8" : ""}`}
+                className={`flex h-[38px] cursor-pointer items-center gap-3 rounded-[4px] px-2.5 ${i === active ? "bg-ink/8" : ""}`}
               >
                 <span className="flex-1 truncate">{command.label}</span>
                 {command.hint && (

@@ -15,6 +15,7 @@ export function JobRow({ job, now }: { job: Job; now: number }) {
     <FactRow
       label={`${job.repository} · ${job.name}`}
       note={note}
+      live={state === "running"}
       value={duration(to - from)}
       tone={tones[state] ?? "plain"}
       to="/jobs/$jobId"

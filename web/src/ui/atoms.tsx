@@ -25,17 +25,17 @@ export function Kbd({ children, primary }: { children: ReactNode; primary?: bool
     ? "border-ground/25 bg-ground/10 text-ground"
     : "border-ink/15 bg-ink/5 text-ink/80";
   return (
-    <kbd className={`rounded-[5px] border px-1.5 font-mono text-[11px] leading-[18px] ${look}`}>
+    <kbd className={`rounded-[3px] border px-1.5 font-mono text-[11px] leading-[18px] ${look}`}>
       {children}
     </kbd>
   );
 }
 
 export const buttonClass = (primary?: boolean) =>
-  `sheen inline-flex h-[30px] items-center gap-2 whitespace-nowrap rounded-[9px] border px-[11px] transition-[background-color,transform] duration-200 hover:-translate-y-px ${
+  `inline-flex h-[30px] items-center gap-2 whitespace-nowrap rounded-[5px] border px-2.5 transition-colors duration-150 ${
     primary
       ? "border-transparent bg-attn text-ground hover:bg-attn/85"
-      : "border-ink/12 bg-ink/4 hover:bg-ink/9"
+      : "border-ink/15 hover:border-ink/30 hover:bg-ink/5"
   }`;
 
 type ActionProps = { hotkey: string; children: ReactNode; primary?: boolean } & (

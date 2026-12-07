@@ -14,7 +14,7 @@ export function ProblemRow({
   action: ReactNode;
 }) {
   return (
-    <article className="sheen grid animate-rise grid-cols-[26px_minmax(0,1fr)] gap-2.5 rounded-[11px] p-3">
+    <article className="grid animate-rise grid-cols-[22px_minmax(0,1fr)] gap-2 px-3 py-2.5">
       <span className="mt-[7px] ml-1.5 flex">
         <Glyph tone="attn" />
       </span>

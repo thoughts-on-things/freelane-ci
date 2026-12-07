@@ -56,7 +56,7 @@ export function NowPage() {
       }
     >
       {fleet.problems.length > 0 && (
-        <Panel title="needs you" count={fleet.problems.length}>
+        <Panel title="needs you" count={fleet.problems.length} attn>
           {fleet.problems.map((problem) => {
             const r = remedy(problem);
             return (
@@ -87,14 +87,14 @@ export function NowPage() {
         </Panel>
       )}
 
-      <Panel title="last 60 min">
+      <Panel title="load" meta="last 60 min">
         <PoolTrack fleet={fleet} />
         {recent.length > 0 && (
           <button
             type="button"
             aria-expanded={recentOpen}
             onClick={() => setRecentOpen((o) => !o)}
-            className="mt-2 self-start py-1 text-dim transition-colors hover:text-ink"
+            className="mt-1 self-start px-4 py-1 text-dim transition-colors hover:text-ink"
           >
             {recentOpen ? "[−] recent jobs" : `[+] recent jobs · ${recent.length}`}
           </button>

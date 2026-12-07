@@ -20,7 +20,7 @@ test("machines shows each runner and the configuration that sets the pool", asyn
   await expect(page.getByRole("region", { name: "runners", exact: true })).toContainText(
     "freelane-pool-a1b2c3d4",
   );
-  const config = page.getByRole("region", { name: "configuration · docker" });
+  const config = page.getByRole("region", { name: "configuration" });
   await expect(config).toContainText("FREELANE_MAX_RUNNERS");
   await expect(config).toContainText("not set");
 });
@@ -32,7 +32,7 @@ test("a job splits its time and links to its run on github", async ({ page }) =>
   await page.getByRole("link", { name: /my-org\/web · lint/ }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("failed after 3m 12s");
-  const time = page.getByRole("region", { name: /^time/ });
+  const time = page.getByRole("region", { name: "time" });
   await expect(time).toContainText("waiting for a runner");
   await expect(page.getByRole("link", { name: "g open on github" })).toHaveAttribute(
     "href",
