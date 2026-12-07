@@ -1,6 +1,6 @@
 # jit-broker: holds the GitHub App key and hands each runner a single-use JIT config.
 # Build from the repository root after `npm run build` (dist/ is committed).
-FROM node:24-alpine
+FROM node:25-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
