@@ -1,6 +1,6 @@
 # ADR 0001: Tech stack
 
-Status: proposed · 2026-12-07
+Status: accepted · 2026-12-07
 
 ## Context
 
@@ -24,7 +24,7 @@ The GitHub Action has to stay JavaScript. Everything else is open.
 | Contributor pool | Largest | Large in infra (ARC, RunsOn, Nomad) | Smaller, slower to write |
 | Languages to know | 1 | 2 | 2 |
 
-## Decision (recommended)
+## Decision
 
 **Go for the control plane, TypeScript for the router and the UI.**
 
