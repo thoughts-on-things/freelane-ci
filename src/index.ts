@@ -30,7 +30,7 @@ export { setupGitHubActions, type GitHubPlan, type SetupGitHubActionsOptions, ty
 export { displayUnit, quotaFor, roundQuota } from "./quota";
 export { resolveFreelane } from "./resolve";
 export { formatValidation, validateConfigFile } from "./schema";
-export { applySelfHostedCapacity, isSelfHosted, routeContextFromEvent, selfHostedSlots } from "./self-hosted";
+export { applySelfHostedCapacity, isSelfHosted, routeContextFromEvent, selfHostedSlots, withoutRunnerState } from "./self-hosted";
 export { formatUsageReport, usageReport } from "./usage";
 export { applyUsageState, applyUsageStateIfPresent, DEFAULT_USAGE_STATE, loadUsageState } from "./usage-state";
 export type {

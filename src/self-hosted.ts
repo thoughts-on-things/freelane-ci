@@ -111,12 +111,29 @@ export async function applySelfHostedCapacity(config: FreelaneConfig, options: C
         runner.status === "online" && !runner.busy && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
       ).length;
       free = idle - queued;
+    } else if (provider.require_runner_state) {
+      providers[id] = closed(provider);
+      continue;
     } else {
       free = (provider.max_concurrency ?? 1) - matching.length;
     }
     providers[id] = { ...provider, free_slots: free };
   }
   return { ...config, providers };
+}
+
+/** Marks every self-hosted provider that needs live runner state as full. */
+export function withoutRunnerState(config: FreelaneConfig): FreelaneConfig {
+  return {
+    ...config,
+    providers: Object.fromEntries(Object.entries(config.providers).map(([id, provider]) =>
+      [id, isSelfHosted(provider) && provider.require_runner_state ? closed(provider) : provider]
+    ))
+  };
+}
+
+function closed(provider: ProviderConfig): ProviderConfig {
+  return { ...provider, free_slots: 0, max_queue: 0 };
 }
 
 /** Reads repository visibility and fork status from the workflow event payload. */

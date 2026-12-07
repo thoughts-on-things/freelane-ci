@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { planFreelane } from "../src/plan";
 import { resolveFreelane } from "../src/resolve";
-import { applySelfHostedCapacity, routeContextFromEvent } from "../src/self-hosted";
+import { applySelfHostedCapacity, routeContextFromEvent, withoutRunnerState } from "../src/self-hosted";
 import type { FreelaneConfig, ProviderConfig, RouteContext } from "../src/types";
 
 const privateRepo: RouteContext = { repositoryPrivate: true, forkPullRequest: false };
@@ -135,6 +135,19 @@ describe("applySelfHostedCapacity", () => {
 
     expect(next.providers.netcup.free_slots).toBe(1);
     expect(seen.some((url) => url.includes("/orgs/acme/actions/runners"))).toBe(true);
+  });
+
+  it("closes pools that require live runner state when there is no runners token", async () => {
+    const next = await applySelfHostedCapacity(config({ max_concurrency: 2, require_runner_state: true }), {
+      repo: "acme/app",
+      token: "t",
+      fetchImpl: fetchFor({ runners: [] })
+    });
+
+    expect(next.providers.netcup.free_slots).toBe(0);
+    expect(resolveFreelane(next, "test", privateRepo).provider).toBe("blacksmith");
+    expect(withoutRunnerState(config({ require_runner_state: true })).providers.netcup.free_slots).toBe(0);
+    expect(withoutRunnerState(config()).providers.netcup.free_slots).toBeUndefined();
   });
 
   it("uses max_concurrency minus active jobs without a runners token", async () => {

@@ -6,7 +6,7 @@ import { planFreelane } from "./plan";
 import { displayUnit, roundQuota } from "./quota";
 import { resolveFreelane } from "./resolve";
 import { formatValidation, validateConfigFile } from "./schema";
-import { applySelfHostedCapacity, isSelfHosted, routeContextFromEvent } from "./self-hosted";
+import { applySelfHostedCapacity, isSelfHosted, routeContextFromEvent, withoutRunnerState } from "./self-hosted";
 import type { FreelaneConfig, RouteContext, RoutingDecision } from "./types";
 import { applyUsageState } from "./usage-state";
 
@@ -75,7 +75,7 @@ async function configWithLiveCapacity(config: FreelaneConfig): Promise<FreelaneC
   const repo = core.getInput("repository") || process.env.GITHUB_REPOSITORY;
   if (!repo || (!token && !runnersToken)) {
     core.warning("Self-hosted capacity unknown without a token; using configured max_concurrency.");
-    return config;
+    return withoutRunnerState(config);
   }
 
   try {

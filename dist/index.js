@@ -76,6 +76,7 @@ __export(index_exports, {
   starterConfig: () => starterConfig,
   usageReport: () => usageReport,
   validateConfigFile: () => validateConfigFile,
+  withoutRunnerState: () => withoutRunnerState,
   writeGitHubActionsWorkflow: () => writeGitHubActionsWorkflow,
   writeGitHubUsageState: () => writeGitHubUsageState,
   writeStarterConfig: () => writeStarterConfig
@@ -288,12 +289,26 @@ async function applySelfHostedCapacity(config, options) {
         (runner) => runner.status === "online" && !runner.busy && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
       ).length;
       free = idle - queued;
+    } else if (provider.require_runner_state) {
+      providers2[id] = closed(provider);
+      continue;
     } else {
       free = (provider.max_concurrency ?? 1) - matching.length;
     }
     providers2[id] = { ...provider, free_slots: free };
   }
   return { ...config, providers: providers2 };
+}
+function withoutRunnerState(config) {
+  return {
+    ...config,
+    providers: Object.fromEntries(Object.entries(config.providers).map(
+      ([id, provider]) => [id, isSelfHosted(provider) && provider.require_runner_state ? closed(provider) : provider]
+    ))
+  };
+}
+function closed(provider) {
+  return { ...provider, free_slots: 0, max_queue: 0 };
 }
 function routeContextFromEvent(event) {
   const payload = isRecord(event) ? event : {};
@@ -1778,6 +1793,10 @@ var freelane_schema_default = {
           type: "integer",
           minimum: 0
         },
+        require_runner_state: {
+          description: "Self-hosted: route here only with live runner state from runners_token.",
+          type: "boolean"
+        },
         allow_public: {
           description: "Self-hosted: allow routing from public repositories. Default false.",
           type: "boolean"
@@ -2051,6 +2070,7 @@ function copyConfig2(config) {
   starterConfig,
   usageReport,
   validateConfigFile,
+  withoutRunnerState,
   writeGitHubActionsWorkflow,
   writeGitHubUsageState,
   writeStarterConfig

@@ -157,6 +157,10 @@ Freelane works out free slots when the action runs:
 | Token only | `token` | `max_concurrency` minus this repository's queued and running jobs for those labels |
 | No token (CLI preview) | none | `max_concurrency`, default 1 |
 
+Set `require_runner_state: true` to use a pool only when `runners_token` is
+available. Without it, Freelane can't tell an offline or not-yet-created pool
+from a busy one, and jobs could wait for a runner that never comes.
+
 `max_queue` lets that many extra jobs wait for a busy runner instead of
 falling through. A batch plan uses one slot per job, so set `max_queue` when
 sequential jobs (`needs:`) should share one runner.
