@@ -168,5 +168,8 @@ fails, Freelane skips self-hosted providers for that run rather than send jobs
 to a pool it can't see. Token-only mode can't see other repositories or
 offline runners. Use live runners mode when several repositories share a pool.
 
+To run a pool, see [Self-hosted runners](self-hosted-runners.md): a JIT
+broker, an ephemeral runner image and a compose recipe.
+
 Example: [examples/freelane-self-hosted.yml](../examples/freelane-self-hosted.yml)
 and [the routed workflow](../examples/github-actions/freelane-self-hosted.yml).

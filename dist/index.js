@@ -34,10 +34,14 @@ __export(index_exports, {
   DEFAULT_ACTION_REF: () => DEFAULT_ACTION_REF,
   DEFAULT_USAGE_STATE: () => DEFAULT_USAGE_STATE,
   DEFAULT_WORKFLOW_OUTPUT: () => DEFAULT_WORKFLOW_OUTPUT,
+  JitBroker: () => JitBroker,
+  appJwt: () => appJwt,
   applySelfHostedCapacity: () => applySelfHostedCapacity,
   applyUsageState: () => applyUsageState,
   applyUsageStateIfPresent: () => applyUsageStateIfPresent,
+  brokerEnv: () => brokerEnv,
   collectGitHubUsage: () => collectGitHubUsage,
+  customLabels: () => customLabels,
   displayUnit: () => displayUnit,
   doctorConfig: () => doctorConfig,
   findConfigPath: () => findConfigPath,
@@ -68,6 +72,7 @@ __export(index_exports, {
   sanitizeOutputName: () => sanitizeOutputName,
   selfHostedSlots: () => selfHostedSlots,
   setupGitHubActions: () => setupGitHubActions,
+  startBroker: () => startBroker,
   starterConfig: () => starterConfig,
   usageReport: () => usageReport,
   validateConfigFile: () => validateConfigFile,
@@ -76,6 +81,117 @@ __export(index_exports, {
   writeStarterConfig: () => writeStarterConfig
 });
 module.exports = __toCommonJS(index_exports);
+
+// src/broker.ts
+var import_node_crypto = require("crypto");
+var import_node_http = require("http");
+var DEFAULT_LABELS = /* @__PURE__ */ new Set(["self-hosted", "linux", "windows", "macos", "x64", "arm64"]);
+var JitBroker = class {
+  constructor(options) {
+    this.options = options;
+    if (!options.org === !options.repo) throw new Error("set exactly one of org or repo");
+    if (!customLabels(options.labels).length) throw new Error("labels need at least one custom label, such as freelane-pool");
+    this.apiUrl = (options.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.now = options.now ?? Date.now;
+  }
+  options;
+  apiUrl;
+  fetchImpl;
+  now;
+  cached;
+  async jitConfig() {
+    const name = `${this.options.namePrefix ?? "freelane"}-${(0, import_node_crypto.randomBytes)(4).toString("hex")}`;
+    const response = await this.request("POST", `${this.scopePath()}/actions/runners/generate-jitconfig`, await this.installationToken(), {
+      name,
+      runner_group_id: this.options.runnerGroupId ?? 1,
+      labels: customLabels(this.options.labels),
+      work_folder: "_work"
+    });
+    if (!response.encoded_jit_config) throw new Error("GitHub returned no encoded_jit_config");
+    return { name, encodedJitConfig: response.encoded_jit_config };
+  }
+  scopePath() {
+    return this.options.org ? `orgs/${this.options.org}` : `repos/${this.options.repo}`;
+  }
+  async installationToken() {
+    if (this.cached && this.cached.expiresAt - 5 * 6e4 > this.now()) return this.cached.token;
+    const jwt = appJwt(this.options.appId, this.options.privateKey, this.now());
+    const installation = await this.request("GET", `${this.scopePath()}/installation`, jwt);
+    const access = await this.request("POST", `app/installations/${installation.id}/access_tokens`, jwt);
+    this.cached = { token: access.token, expiresAt: Date.parse(access.expires_at) };
+    return access.token;
+  }
+  async request(method, path, token, body) {
+    const response = await this.fetchImpl(`${this.apiUrl}/${path}`, {
+      method,
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "User-Agent": "freelane-ci"
+      },
+      body: body === void 0 ? void 0 : JSON.stringify(body)
+    });
+    if (!response.ok) throw new Error(`GitHub API ${method} /${path} failed: ${response.status} ${response.statusText}`);
+    return response.json();
+  }
+};
+function appJwt(appId, privateKey, nowMs) {
+  const now = Math.floor(nowMs / 1e3);
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iat: now - 60, exp: now + 540, iss: appId })}`;
+  const signature = (0, import_node_crypto.createSign)("RSA-SHA256").update(unsigned).sign(privateKey).toString("base64url");
+  return `${unsigned}.${signature}`;
+}
+function customLabels(labels) {
+  return labels.filter((label) => !DEFAULT_LABELS.has(label.toLowerCase()));
+}
+function startBroker(broker, token, port, log = console.log) {
+  const expected = Buffer.from(`Bearer ${token}`);
+  const server = (0, import_node_http.createServer)((request, response) => {
+    void handle(request, response).catch((error) => {
+      log(`jitconfig failed: ${error instanceof Error ? error.message : String(error)}`);
+      send(response, 502, { error: "could not create runner config" });
+    });
+  });
+  async function handle(request, response) {
+    if (request.method === "GET" && request.url === "/healthz") return send(response, 200, { ok: true });
+    if (request.method !== "POST" || request.url !== "/jitconfig") return send(response, 404, { error: "not found" });
+    const given = Buffer.from(request.headers.authorization ?? "");
+    if (given.length !== expected.length || !(0, import_node_crypto.timingSafeEqual)(given, expected)) return send(response, 401, { error: "unauthorized" });
+    const config = await broker.jitConfig();
+    log(`issued runner ${config.name}`);
+    send(response, 200, { name: config.name, encoded_jit_config: config.encodedJitConfig });
+  }
+  return server.listen(port);
+}
+function brokerEnv(env = process.env) {
+  const required = (name) => {
+    const value = env[name];
+    if (!value) throw new Error(`missing ${name}`);
+    return value;
+  };
+  return {
+    token: required("FREELANE_BROKER_TOKEN"),
+    port: Number(env.PORT ?? env.FREELANE_BROKER_PORT ?? 8080),
+    options: {
+      appId: required("FREELANE_APP_ID"),
+      // Secret stores often flatten newlines; accept literal \n too.
+      privateKey: required("FREELANE_APP_KEY").replace(/\\n/g, "\n"),
+      org: env.FREELANE_ORG || void 0,
+      repo: env.FREELANE_REPO || void 0,
+      labels: required("FREELANE_LABELS").split(",").map((label) => label.trim()).filter(Boolean),
+      runnerGroupId: env.FREELANE_RUNNER_GROUP_ID ? Number(env.FREELANE_RUNNER_GROUP_ID) : void 0,
+      namePrefix: env.FREELANE_RUNNER_PREFIX || void 0,
+      apiUrl: env.GITHUB_API_URL || void 0
+    }
+  };
+}
+function send(response, status, body) {
+  response.writeHead(status, { "Content-Type": "application/json" });
+  response.end(JSON.stringify(body));
+}
 
 // src/quota.ts
 function quotaFor(provider, unit, reserve = 0) {
@@ -1893,10 +2009,14 @@ function copyConfig2(config) {
   DEFAULT_ACTION_REF,
   DEFAULT_USAGE_STATE,
   DEFAULT_WORKFLOW_OUTPUT,
+  JitBroker,
+  appJwt,
   applySelfHostedCapacity,
   applyUsageState,
   applyUsageStateIfPresent,
+  brokerEnv,
   collectGitHubUsage,
+  customLabels,
   displayUnit,
   doctorConfig,
   findConfigPath,
@@ -1927,6 +2047,7 @@ function copyConfig2(config) {
   sanitizeOutputName,
   selfHostedSlots,
   setupGitHubActions,
+  startBroker,
   starterConfig,
   usageReport,
   validateConfigFile,

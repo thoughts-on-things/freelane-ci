@@ -11,6 +11,7 @@
 - GitHub Actions workflow migration
 - Config schema docs and examples
 - Self-hosted providers with capacity routing and public-repo guards
+- Ephemeral runner image and JIT broker for self-hosted pools
 
 ## Next
 

@@ -4,6 +4,7 @@ import { doctorConfig, formatDoctor } from "./doctor";
 import { formatDecision } from "./format";
 import { migrateGitHubActionsWorkflow, writeGitHubActionsWorkflow } from "./github-actions";
 import { collectGitHubUsage, formatGitHubUsageState, writeGitHubUsageState } from "./github-usage";
+import { brokerEnv, JitBroker, startBroker } from "./broker";
 import { writeStarterConfig } from "./init";
 import { formatPlan, planFreelane } from "./plan";
 import { formatProviderList, listProviders } from "./provider-list";
@@ -138,6 +139,13 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (args.command === "runner" && args.subcommand === "broker") {
+    const env = brokerEnv();
+    startBroker(new JitBroker(env.options), env.token, env.port);
+    process.stdout.write(`freelane broker listening on :${env.port}\n`);
+    return;
+  }
+
   if (args.command === "init" && args.subcommand === "github-actions") {
     const config = loadConfig(args.config);
     const output = writeGitHubActionsWorkflow(config, {
@@ -162,7 +170,7 @@ async function main(): Promise<void> {
 function parseArgs(argv: string[]): Args {
   const args: Args = { command: argv[0], format: "text", jobMap: {}, providers: [], workflows: [] };
   let start = 1;
-  if (args.command === "providers" || args.command === "config" || args.command === "usage") {
+  if (args.command === "providers" || args.command === "config" || args.command === "usage" || args.command === "runner") {
     args.subcommand = argv[1];
     start = 2;
   } else if (args.command === "init" && argv[1] === "github-actions") {
@@ -258,7 +266,8 @@ function usage(code: number): never {
     "  freelane providers doctor [--config .freelane.yml] [--usage-state .freelane-usage.json] [--format text|json]",
     "  freelane providers list [--format text|json]",
     "  freelane usage report [--config .freelane.yml] [--usage-state .freelane-usage.json] [--format text|json]",
-    "  freelane usage sync-github [--repo owner/repo] [--days 30] [--limit 50] [--output .freelane-usage.json] [--format text|json]"
+    "  freelane usage sync-github [--repo owner/repo] [--days 30] [--limit 50] [--output .freelane-usage.json] [--format text|json]",
+    "  freelane runner broker   (reads FREELANE_* environment variables; see docs/self-hosted-runners.md)"
   ].join("\n") + "\n");
   process.exit(code);
 }

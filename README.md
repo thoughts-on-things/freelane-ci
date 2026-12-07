@@ -144,6 +144,7 @@ are later adapters because they require remote pipeline orchestration.
 - [CLI](docs/cli.md)
 - [Configuration](docs/configuration.md)
 - [Providers](docs/providers.md)
+- [Self-hosted runners](docs/self-hosted-runners.md)
 - [Security model](docs/security-model.md)
 - [Roadmap](docs/roadmap.md)
 - [Releasing](docs/releasing.md)
