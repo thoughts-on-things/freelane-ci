@@ -5,6 +5,10 @@ on:
     paths:
       - docker/**
       - dist/**
+      - cmd/**
+      - internal/**
+      - go.mod
+      - go.sum
       - package.json
       - package-lock.json
       - .dockerignore
@@ -15,6 +19,10 @@ on:
     paths:
       - docker/**
       - dist/**
+      - cmd/**
+      - internal/**
+      - go.mod
+      - go.sum
       - package.json
       - package-lock.json
       - .dockerignore
@@ -38,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [runner, broker]
+        image: [runner, broker, daemon]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

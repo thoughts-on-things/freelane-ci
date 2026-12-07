@@ -86,6 +86,7 @@ interface Job {
 /**
  * Sets free_slots on each self-hosted provider.
  * With runnersToken: idle online runners carrying the labels, minus this repository's queued jobs for them.
+ * Autoscaled pools start runners on demand, so they get max_concurrency minus busy runners instead of idle ones.
  * Without: max_concurrency minus this repository's queued and running jobs for the labels.
  */
 export async function applySelfHostedCapacity(config: FreelaneConfig, options: CapacityOptions): Promise<FreelaneConfig> {
@@ -107,10 +108,11 @@ export async function applySelfHostedCapacity(config: FreelaneConfig, options: C
     if (options.runnersToken) {
       const path = provider.scope === "org" ? `orgs/${provider.owner ?? owner}` : `repos/${options.repo}`;
       const runners = await listRunners(apiUrl, path, headers(options.runnersToken), fetchImpl);
-      const idle = runners.filter((runner) =>
-        runner.status === "online" && !runner.busy && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
-      ).length;
-      free = idle - queued;
+      const online = runners.filter((runner) =>
+        runner.status === "online" && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
+      );
+      const busy = online.filter((runner) => runner.busy).length;
+      free = (provider.autoscaled ? (provider.max_concurrency ?? 1) - busy : online.length - busy) - queued;
     } else if (provider.require_runner_state) {
       providers[id] = closed(provider);
       continue;

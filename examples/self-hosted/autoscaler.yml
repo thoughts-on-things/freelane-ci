@@ -1,0 +1,46 @@
+# Autoscaled ephemeral runners on one Docker host: one fresh container per job, none while idle.
+# Outbound HTTPS only, no published ports. Workflows target `runs-on: freelane-pool`.
+# Secrets come from .env (never commit it): FREELANE_APP_ID, FREELANE_APP_KEY.
+# Pin image versions in production instead of :latest / :rootless.
+name: freelane-autoscaler
+
+services:
+  freelaned:
+    image: ghcr.io/thoughts-on-things/freelane-daemon:latest
+    restart: always
+    environment:
+      FREELANE_APP_ID: ${FREELANE_APP_ID}
+      FREELANE_APP_KEY: ${FREELANE_APP_KEY}
+      FREELANE_ORG: my-org
+      FREELANE_SCALE_SET: freelane-pool
+      FREELANE_MAX_RUNNERS: 2
+      FREELANE_RUNNER_NETWORK: freelane-runners
+      FREELANE_RUNNER_CPUS: 2
+      FREELANE_RUNNER_MEMORY: 3g
+    # The daemon starts runner containers, so it controls this host's Docker.
+    # Runners never get the socket or the App key.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 128m
+    cpus: 0.25
+
+  buildkitd:
+    image: moby/buildkit:rootless
+    restart: always
+    command: ["--addr", "tcp://0.0.0.0:1234", "--oci-worker-no-process-sandbox"]
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    networks: [runners]
+    volumes:
+      - buildkit-cache:/home/user/.local/share/buildkit
+    mem_limit: 2g
+    cpus: 1.5
+    cpu_shares: 256
+
+networks:
+  runners:
+    name: freelane-runners
+
+volumes:
+  buildkit-cache:

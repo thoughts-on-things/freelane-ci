@@ -6,12 +6,14 @@ from people and coding agents follow the same rules, written in
 
 ## Setup
 
-You need Node 22+ (see `.node-version`) and Docker for the runner images.
+You need Node 22+ (see `.node-version`), Go (see `go.mod`) and Docker for the
+images.
 
 ```bash
 git clone https://github.com/<you>/freelane-ci && cd freelane-ci
 npm ci
-npm run check   # typecheck, tests, build
+npm run check                       # TypeScript: typecheck, tests, build
+go test ./... && golangci-lint run  # Go
 ```
 
 ## Layout
@@ -22,12 +24,14 @@ npm run check   # typecheck, tests, build
 | `test/` | Vitest tests, one file per module |
 | `dist/` | Committed build of `src/` that the Action runs; rebuild with `npm run check` |
 | `schemas/` | JSON schema for `.freelane.yml`, the single source for config shape |
-| `docker/` | Ephemeral runner and JIT broker images |
+| `cmd/freelaned/` | Autoscaler daemon: config, GitHub App auth, wiring (Go) |
+| `internal/` | Go packages: `autoscaler` (scaling logic, backend interface), `docker` (Docker backend) |
+| `docker/` | Runner, JIT broker and daemon images |
 | `docs/` | User docs; `docs/adr/` holds architecture decisions |
 | `examples/` | Config, workflow and Compose examples |
 
-The Go control plane (`cmd/`, `internal/`), dashboard (`web/`) and API contract
-(`proto/`) arrive as described in [ADR 0001](docs/adr/0001-tech-stack.md).
+The dashboard (`web/`) and API contract (`proto/`) arrive as described in
+[ADR 0001](docs/adr/0001-tech-stack.md).
 
 ## Workflow
 
