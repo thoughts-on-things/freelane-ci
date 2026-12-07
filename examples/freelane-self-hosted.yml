@@ -13,6 +13,7 @@ providers:
     owner: my-org
     max_concurrency: 1
     max_queue: 0
+    require_runner_state: true   # skip the pool unless runners_token shows it online
 
   # Then free credits on a hosted provider.
   blacksmith:

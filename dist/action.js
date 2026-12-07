@@ -6339,9 +6339,9 @@ var require_client_h1 = __commonJS({
         client2.emit("disconnect", client2[kUrl], [client2], err);
         client2[kResume]();
       });
-      let closed = false;
+      let closed2 = false;
       socket.on("close", () => {
-        closed = true;
+        closed2 = true;
       });
       return {
         version: "h1",
@@ -6353,7 +6353,7 @@ var require_client_h1 = __commonJS({
           resumeH1(client);
         },
         destroy(err, callback) {
-          if (closed) {
+          if (closed2) {
             queueMicrotask(callback);
           } else {
             socket.destroy(err).on("close", callback);
@@ -6980,9 +6980,9 @@ var require_client_h2 = __commonJS({
         client.emit("disconnect", client[kUrl], [client], err);
         client[kResume]();
       });
-      let closed = false;
+      let closed2 = false;
       socket.on("close", () => {
-        closed = true;
+        closed2 = true;
       });
       return {
         version: "h2",
@@ -6994,7 +6994,7 @@ var require_client_h2 = __commonJS({
           resumeH2(client);
         },
         destroy(err, callback) {
-          if (closed) {
+          if (closed2) {
             queueMicrotask(callback);
           } else {
             socket.destroy(err).on("close", callback);
@@ -34707,12 +34707,26 @@ async function applySelfHostedCapacity(config, options) {
         (runner) => runner.status === "online" && !runner.busy && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
       ).length;
       free = idle - queued;
+    } else if (provider.require_runner_state) {
+      providers[id] = closed(provider);
+      continue;
     } else {
       free = (provider.max_concurrency ?? 1) - matching.length;
     }
     providers[id] = { ...provider, free_slots: free };
   }
   return { ...config, providers };
+}
+function withoutRunnerState(config) {
+  return {
+    ...config,
+    providers: Object.fromEntries(Object.entries(config.providers).map(
+      ([id, provider]) => [id, isSelfHosted(provider) && provider.require_runner_state ? closed(provider) : provider]
+    ))
+  };
+}
+function closed(provider) {
+  return { ...provider, free_slots: 0, max_queue: 0 };
 }
 function routeContextFromEvent(event) {
   const payload = isRecord2(event) ? event : {};
@@ -35220,6 +35234,10 @@ var freelane_schema_default = {
           type: "integer",
           minimum: 0
         },
+        require_runner_state: {
+          description: "Self-hosted: route here only with live runner state from runners_token.",
+          type: "boolean"
+        },
         allow_public: {
           description: "Self-hosted: allow routing from public repositories. Default false.",
           type: "boolean"
@@ -35444,7 +35462,7 @@ async function configWithLiveCapacity(config) {
   const repo = getInput("repository") || process.env.GITHUB_REPOSITORY;
   if (!repo || !token && !runnersToken) {
     warning("Self-hosted capacity unknown without a token; using configured max_concurrency.");
-    return config;
+    return withoutRunnerState(config);
   }
   try {
     const next = await applySelfHostedCapacity(config, { repo, token: token || runnersToken, runnersToken: runnersToken || void 0 });

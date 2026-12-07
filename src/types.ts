@@ -49,6 +49,8 @@ export interface ProviderConfig {
   max_concurrency?: number;
   /** Self-hosted: jobs allowed to wait for a busy runner before falling through. */
   max_queue?: number;
+  /** Self-hosted: route here only with live runner state (runners_token), so a pool that's down or not set up is never picked. */
+  require_runner_state?: boolean;
   /** Self-hosted: allow routing from public repositories. Off by default. */
   allow_public?: boolean;
   /** Self-hosted runtime state: free runner slots, set by live capacity sync. */

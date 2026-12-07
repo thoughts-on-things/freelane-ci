@@ -31,6 +31,8 @@ export interface CapacityOptions {
  * Without: max_concurrency minus this repository's queued and running jobs for the labels.
  */
 export declare function applySelfHostedCapacity(config: FreelaneConfig, options: CapacityOptions): Promise<FreelaneConfig>;
+/** Marks every self-hosted provider that needs live runner state as full. */
+export declare function withoutRunnerState(config: FreelaneConfig): FreelaneConfig;
 /** Reads repository visibility and fork status from the workflow event payload. */
 export declare function routeContextFromEvent(event: unknown): RouteContext;
 export {};

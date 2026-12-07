@@ -1508,6 +1508,10 @@ var freelane_schema_default = {
           type: "integer",
           minimum: 0
         },
+        require_runner_state: {
+          description: "Self-hosted: route here only with live runner state from runners_token.",
+          type: "boolean"
+        },
         allow_public: {
           description: "Self-hosted: allow routing from public repositories. Default false.",
           type: "boolean"
