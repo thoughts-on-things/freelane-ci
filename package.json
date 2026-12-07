@@ -28,7 +28,7 @@
     "build": "tsup && tsc -p tsconfig.build.json",
     "check": "npm run typecheck && npm test && npm run build",
     "prepack": "npm run build",
-    "test": "vitest run",
+    "test": "vitest run --dir test",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [
