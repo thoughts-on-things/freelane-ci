@@ -11,6 +11,7 @@
 ### Documentation
 
 * add agent instructions and tech stack ADR ([#44](https://github.com/thoughts-on-things/freelane-ci/issues/44)) ([ed2eba9](https://github.com/thoughts-on-things/freelane-ci/commit/ed2eba9a7762ddb0812866f03d8f2a64a4095f58))
+* add contributor guide and self-hoster rules ([#46](https://github.com/thoughts-on-things/freelane-ci/issues/46)) ([13cf1b1](https://github.com/thoughts-on-things/freelane-ci/commit/13cf1b1ba28914bc25cf55c3987b3f2c3c325579))
 
 ## [0.7.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.6.0...v0.7.0) (2026-12-07)
 
