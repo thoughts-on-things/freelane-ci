@@ -154,6 +154,7 @@ Freelane works out free slots when the action runs:
 | Mode | Input | Free slots |
 | --- | --- | --- |
 | Live runners | `runners_token` | idle online runners with every label, minus this repository's queued jobs for those labels |
+| Live runners, `autoscaled: true` | `runners_token` | `max_concurrency` minus busy runners with every label, minus this repository's queued jobs for those labels |
 | Token only | `token` | `max_concurrency` minus this repository's queued and running jobs for those labels |
 | No token (CLI preview) | none | `max_concurrency`, default 1 |
 
@@ -171,6 +172,10 @@ with Self-hosted runners read (organization) or Administration read
 fails, Freelane skips self-hosted providers for that run rather than send jobs
 to a pool it can't see. Token-only mode can't see other repositories or
 offline runners. Use live runners mode when several repositories share a pool.
+
+Set `autoscaled: true` for a pool that [`freelaned`](self-hosted-runners.md#3a-run-an-autoscaled-pool)
+runs. It starts runners on demand, so an idle pool has no runners online, and
+`max_concurrency` is its runner limit rather than a guess.
 
 To run a pool, see [Self-hosted runners](self-hosted-runners.md): a JIT
 broker, an ephemeral runner image and a compose recipe.

@@ -285,10 +285,11 @@ async function applySelfHostedCapacity(config, options) {
     if (options.runnersToken) {
       const path = provider.scope === "org" ? `orgs/${provider.owner ?? owner}` : `repos/${options.repo}`;
       const runners = await listRunners(apiUrl, path, headers(options.runnersToken), fetchImpl);
-      const idle = runners.filter(
-        (runner) => runner.status === "online" && !runner.busy && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
-      ).length;
-      free = idle - queued;
+      const online = runners.filter(
+        (runner) => runner.status === "online" && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
+      );
+      const busy = online.filter((runner) => runner.busy).length;
+      free = (provider.autoscaled ? (provider.max_concurrency ?? 1) - busy : online.length - busy) - queued;
     } else if (provider.require_runner_state) {
       providers2[id] = closed(provider);
       continue;
@@ -1784,9 +1785,13 @@ var freelane_schema_default = {
           minimum: 1
         },
         max_concurrency: {
-          description: "Self-hosted: slots assumed without live runner state.",
+          description: "Self-hosted: slots assumed without live runner state, and an autoscaled pool's runner limit.",
           type: "integer",
           minimum: 0
+        },
+        autoscaled: {
+          description: "Self-hosted: runners start on demand (freelaned), so free slots are max_concurrency minus busy runners. Default false.",
+          type: "boolean"
         },
         max_queue: {
           description: "Self-hosted: jobs allowed to wait for a busy runner before falling through.",

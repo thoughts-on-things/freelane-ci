@@ -132,7 +132,7 @@ npx freelane-ci@latest providers doctor --config examples/freelane.yml
 - `ubicloud`
 - `warpbuild`
 - `namespace`
-- `kind: self_hosted`: your own runners first while one is free, with capacity checks and public-repo guards ([docs](docs/providers.md#self-hosted))
+- `kind: self_hosted`: your own runners first while one is free, with capacity checks and public-repo guards ([docs](docs/providers.md#self-hosted)). Run them as a fixed pool or let `freelaned` start one container per job ([docs](docs/self-hosted-runners.md)).
 
 External CI systems such as CircleCI, GitLab CI, Azure Pipelines, and Travis CI
 are later adapters because they require remote pipeline orchestration.

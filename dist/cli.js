@@ -1499,9 +1499,13 @@ var freelane_schema_default = {
           minimum: 1
         },
         max_concurrency: {
-          description: "Self-hosted: slots assumed without live runner state.",
+          description: "Self-hosted: slots assumed without live runner state, and an autoscaled pool's runner limit.",
           type: "integer",
           minimum: 0
+        },
+        autoscaled: {
+          description: "Self-hosted: runners start on demand (freelaned), so free slots are max_concurrency minus busy runners. Default false.",
+          type: "boolean"
         },
         max_queue: {
           description: "Self-hosted: jobs allowed to wait for a busy runner before falling through.",

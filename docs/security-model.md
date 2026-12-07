@@ -32,8 +32,13 @@ Freelane adds two guards on top of GitHub's own runner group settings:
 
 Keep the runner group's "Allow public repositories" setting off as well.
 Freelane only chooses labels, so a workflow that hardcodes self-hosted labels
-bypasses it. `runners_token` only needs to read runners. Freelane never
+bypasses it. `runners_token` only needs to read runners; the router never
 registers or removes them.
+
+`freelaned`, the autoscaler, holds the GitHub App key and the host's Docker
+socket, so run it only on a host you trust with both. The runner containers it
+starts are unprivileged and get neither: each receives a single-use JIT config,
+which the entrypoint removes from the environment before the job starts.
 
 ## Non-Goals
 

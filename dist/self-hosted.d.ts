@@ -28,6 +28,7 @@ export interface CapacityOptions {
 /**
  * Sets free_slots on each self-hosted provider.
  * With runnersToken: idle online runners carrying the labels, minus this repository's queued jobs for them.
+ * Autoscaled pools start runners on demand, so they get max_concurrency minus busy runners instead of idle ones.
  * Without: max_concurrency minus this repository's queued and running jobs for the labels.
  */
 export declare function applySelfHostedCapacity(config: FreelaneConfig, options: CapacityOptions): Promise<FreelaneConfig>;

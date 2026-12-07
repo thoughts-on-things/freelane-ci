@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Get a single-use JIT config, scrub every credential from the environment, run exactly one job.
 #
-# Two ways to get the config:
+# Three ways to get the config:
+# - Given: FREELANE_JIT_CONFIG, set by the freelaned autoscaler when it starts this container.
 # - Direct: FREELANE_APP_ID + FREELANE_APP_KEY (+ FREELANE_ORG or FREELANE_REPO, FREELANE_LABELS).
 #   The entrypoint signs an App JWT and asks GitHub itself. Use it where containers can't reach a
 #   broker (for example one Docker network per app). The key is gone before the job starts.
@@ -55,26 +56,28 @@ broker_config() {
     "${FREELANE_BROKER_URL%/}/jitconfig" | jq -r '.encoded_jit_config // empty'
 }
 
-if [[ -n "${FREELANE_APP_KEY:-}" ]]; then
-  : "${FREELANE_APP_ID:?set FREELANE_APP_ID}"
-  fetch=direct_config
-elif [[ -n "${FREELANE_BROKER_URL:-}" ]]; then
-  fetch=broker_config
-else
-  echo "freelane-runner: set FREELANE_APP_ID and FREELANE_APP_KEY, or FREELANE_BROKER_URL and FREELANE_BROKER_TOKEN" >&2
-  exit 1
+config="${FREELANE_JIT_CONFIG:-}"
+if [[ -z "$config" ]]; then
+  if [[ -n "${FREELANE_APP_KEY:-}" ]]; then
+    : "${FREELANE_APP_ID:?set FREELANE_APP_ID}"
+    fetch=direct_config
+  elif [[ -n "${FREELANE_BROKER_URL:-}" ]]; then
+    fetch=broker_config
+  else
+    echo "freelane-runner: set FREELANE_JIT_CONFIG, FREELANE_APP_ID and FREELANE_APP_KEY, or FREELANE_BROKER_URL and FREELANE_BROKER_TOKEN" >&2
+    exit 1
+  fi
+
+  for attempt in 1 2 3 4 5; do
+    config="$($fetch || true)"
+    [[ -n "$config" ]] && break
+    echo "freelane-runner: no JIT config yet (attempt ${attempt}); retrying" >&2
+    sleep $((attempt * 5))
+  done
+  [[ -n "$config" ]] || { echo "freelane-runner: giving up without a JIT config" >&2; exit 1; }
 fi
 
-config=""
-for attempt in 1 2 3 4 5; do
-  config="$($fetch || true)"
-  [[ -n "$config" ]] && break
-  echo "freelane-runner: no JIT config yet (attempt ${attempt}); retrying" >&2
-  sleep $((attempt * 5))
-done
-[[ -n "$config" ]] || { echo "freelane-runner: giving up without a JIT config" >&2; exit 1; }
-
 # Jobs inherit this process's environment. exec replaces it, so nothing below survives into the job.
-unset FREELANE_APP_KEY FREELANE_APP_ID FREELANE_BROKER_TOKEN
+unset FREELANE_APP_KEY FREELANE_APP_ID FREELANE_BROKER_TOKEN FREELANE_JIT_CONFIG
 cd "${RUNNER_HOME:-/home/runner}"
 exec ./run.sh --jitconfig "$config"

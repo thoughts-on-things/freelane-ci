@@ -137,6 +137,38 @@ describe("applySelfHostedCapacity", () => {
     expect(seen.some((url) => url.includes("/orgs/acme/actions/runners"))).toBe(true);
   });
 
+  it("subtracts busy runners and queued jobs from max_concurrency for autoscaled pools", async () => {
+    const runners = {
+      runners: [
+        { status: "online", busy: true, labels: labels.map((name) => ({ name })) },
+        { status: "online", busy: false, labels: labels.map((name) => ({ name })) },
+        { status: "online", busy: true, labels: [{ name: "other-pool" }] }
+      ]
+    };
+
+    const next = await applySelfHostedCapacity(config({ scope: "org", autoscaled: true, max_concurrency: 4 }), {
+      repo: "acme/app",
+      token: "t",
+      runnersToken: "r",
+      fetchImpl: fetchFor(runners)
+    });
+
+    // 4 runners at most, 1 busy, 1 of this repository's jobs already queued for the pool.
+    expect(next.providers.homelab.free_slots).toBe(2);
+  });
+
+  it("routes to an idle autoscaled pool with no runners online", async () => {
+    const next = await applySelfHostedCapacity(config({ autoscaled: true, max_concurrency: 2 }), {
+      repo: "acme/app",
+      token: "t",
+      runnersToken: "r",
+      fetchImpl: fetchFor({ runners: [] })
+    });
+
+    expect(next.providers.homelab.free_slots).toBe(1);
+    expect(resolveFreelane(next, "test", privateRepo).provider).toBe("homelab");
+  });
+
   it("closes pools that require live runner state when there is no runners token", async () => {
     const next = await applySelfHostedCapacity(config({ max_concurrency: 2, require_runner_state: true }), {
       repo: "acme/app",
@@ -168,5 +200,6 @@ describe("self_hosted schema", () => {
     const base = { version: 1, jobs: { test: { os: "linux" } } };
     expect(validate({ ...base, providers: { homelab: { kind: "self_hosted" } } })).toBe(false);
     expect(validate({ ...base, providers: { homelab: { kind: "self_hosted", labels, max_queue: 1 } } })).toBe(true);
+    expect(validate({ ...base, providers: { homelab: { kind: "self_hosted", labels, autoscaled: true } } })).toBe(true);
   });
 });
