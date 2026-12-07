@@ -34,6 +34,7 @@ __export(index_exports, {
   DEFAULT_ACTION_REF: () => DEFAULT_ACTION_REF,
   DEFAULT_USAGE_STATE: () => DEFAULT_USAGE_STATE,
   DEFAULT_WORKFLOW_OUTPUT: () => DEFAULT_WORKFLOW_OUTPUT,
+  applySelfHostedCapacity: () => applySelfHostedCapacity,
   applyUsageState: () => applyUsageState,
   applyUsageStateIfPresent: () => applyUsageStateIfPresent,
   collectGitHubUsage: () => collectGitHubUsage,
@@ -51,6 +52,7 @@ __export(index_exports, {
   getRunnerOption: () => getRunnerOption,
   githubActionsAliases: () => githubActionsAliases,
   inferProvider: () => inferProvider,
+  isSelfHosted: () => isSelfHosted,
   learnedEstimateMinutes: () => learnedEstimateMinutes,
   listProviders: () => listProviders,
   loadConfig: () => loadConfig,
@@ -62,7 +64,9 @@ __export(index_exports, {
   quotaFor: () => quotaFor,
   resolveFreelane: () => resolveFreelane,
   roundQuota: () => roundQuota,
+  routeContextFromEvent: () => routeContextFromEvent,
   sanitizeOutputName: () => sanitizeOutputName,
+  selfHostedSlots: () => selfHostedSlots,
   setupGitHubActions: () => setupGitHubActions,
   starterConfig: () => starterConfig,
   usageReport: () => usageReport,
@@ -110,6 +114,125 @@ function roundQuota(value) {
   return Math.round(value * 1e4) / 1e4;
 }
 
+// src/self-hosted.ts
+function isSelfHosted(provider) {
+  return provider?.kind === "self_hosted";
+}
+function selfHostedLabels(provider) {
+  if (provider.labels?.length) return provider.labels;
+  if (Array.isArray(provider.runner)) return provider.runner;
+  if (typeof provider.runner === "string") return [provider.runner];
+  return [];
+}
+function selfHostedSkipReason(provider, job, context = {}) {
+  if (context.repositoryPrivate === false && !provider.allow_public) return "public repository";
+  if (context.forkPullRequest) return "pull request from a fork";
+  if (job.needs_docker) return "job needs Docker";
+  if (provider.os && provider.os !== job.os) return `pool serves ${provider.os}`;
+  if ((provider.arch ?? "x64") !== (job.arch ?? "x64")) return `pool serves ${provider.arch ?? "x64"}`;
+  if (provider.vcpu !== void 0 && (job.min_vcpu ?? 0) > provider.vcpu) return `pool has ${provider.vcpu} vCPU`;
+  if (selfHostedSlots(provider) <= 0) return "no free runner";
+  return void 0;
+}
+function selfHostedSlots(provider) {
+  const free = provider.free_slots ?? provider.max_concurrency ?? 1;
+  return free + (provider.max_queue ?? 0);
+}
+function selfHostedRunner(providerId, provider, job, context) {
+  const labels = selfHostedLabels(provider);
+  if (!labels.length || selfHostedSkipReason(provider, job, context)) return void 0;
+  return {
+    provider: providerId,
+    runner: labels,
+    vcpu: provider.vcpu ?? job.min_vcpu ?? 2,
+    quotaBurn: 0,
+    quotaUnit: "unlimited"
+  };
+}
+function consumeSelfHostedSlot(provider) {
+  provider.free_slots = (provider.free_slots ?? provider.max_concurrency ?? 1) - 1;
+}
+async function applySelfHostedCapacity(config, options) {
+  const entries = Object.entries(config.providers).filter(([, provider]) => isSelfHosted(provider) && provider.enabled !== false);
+  if (!entries.length) return config;
+  const apiUrl = (options.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const [owner] = options.repo.split("/");
+  const activeJobs = await listActiveJobs(apiUrl, options.repo, headers(options.token), fetchImpl);
+  const providers2 = { ...config.providers };
+  for (const [id, provider] of entries) {
+    const labels = selfHostedLabels(provider);
+    const matching = activeJobs.filter((job) => hasLabels(job.labels ?? [], labels));
+    const queued = matching.filter((job) => job.status === "queued").length;
+    let free;
+    if (options.runnersToken) {
+      const path = provider.scope === "org" ? `orgs/${provider.owner ?? owner}` : `repos/${options.repo}`;
+      const runners = await listRunners(apiUrl, path, headers(options.runnersToken), fetchImpl);
+      const idle = runners.filter(
+        (runner) => runner.status === "online" && !runner.busy && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
+      ).length;
+      free = idle - queued;
+    } else {
+      free = (provider.max_concurrency ?? 1) - matching.length;
+    }
+    providers2[id] = { ...provider, free_slots: free };
+  }
+  return { ...config, providers: providers2 };
+}
+function routeContextFromEvent(event) {
+  const payload = isRecord(event) ? event : {};
+  const repository = isRecord(payload.repository) ? payload.repository : {};
+  const pullRequest = isRecord(payload.pull_request) ? payload.pull_request : void 0;
+  const head = pullRequest && isRecord(pullRequest.head) && isRecord(pullRequest.head.repo) ? pullRequest.head.repo : void 0;
+  const fork = head ? head.fork === true || typeof head.full_name === "string" && head.full_name !== repository.full_name : false;
+  return {
+    // Fail closed: anything but an explicit private: true counts as public.
+    repositoryPrivate: repository.private === true,
+    forkPullRequest: fork
+  };
+}
+function hasLabels(have, want) {
+  const lower = new Set(have.map((label) => label.toLowerCase()));
+  return want.every((label) => lower.has(label.toLowerCase()));
+}
+async function listActiveJobs(apiUrl, repo, requestHeaders, fetchImpl) {
+  const jobs = [];
+  for (const status of ["queued", "in_progress"]) {
+    const runs = await getJson(
+      fetchImpl,
+      `${apiUrl}/repos/${repo}/actions/runs?status=${status}&per_page=100`,
+      requestHeaders
+    );
+    for (const run of runs.workflow_runs ?? []) {
+      const page = await getJson(fetchImpl, `${apiUrl}/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, requestHeaders);
+      jobs.push(...(page.jobs ?? []).filter((job) => job.status === "queued" || job.status === "in_progress"));
+    }
+  }
+  return jobs;
+}
+async function listRunners(apiUrl, path, requestHeaders, fetchImpl) {
+  const runners = [];
+  for (let page = 1; ; page += 1) {
+    const response = await getJson(fetchImpl, `${apiUrl}/${path}/actions/runners?per_page=100&page=${page}`, requestHeaders);
+    const batch = response.runners ?? [];
+    runners.push(...batch);
+    if (batch.length < 100) return runners;
+  }
+}
+async function getJson(fetchImpl, url, requestHeaders) {
+  const response = await fetchImpl(url, { headers: requestHeaders });
+  if (!response.ok) throw new Error(`GitHub API request failed: ${response.status} ${response.statusText}`);
+  return response.json();
+}
+function headers(token) {
+  const result = { Accept: "application/vnd.github+json", "User-Agent": "freelane-ci" };
+  if (token) result.Authorization = `Bearer ${token}`;
+  return result;
+}
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 // src/providers.ts
 var VCPU_SIZES = [2, 4, 8, 16, 32];
 var providerFactories = {
@@ -119,7 +242,8 @@ var providerFactories = {
   warpbuild: warpbuildRunner,
   namespace: namespaceRunner
 };
-function getRunnerOption(providerId, provider, job) {
+function getRunnerOption(providerId, provider, job, context) {
+  if (isSelfHosted(provider)) return selfHostedRunner(providerId, provider, job, context);
   if (provider.runner) {
     const vcpu = job.min_vcpu ?? 2;
     return option(providerId, provider.runner, vcpu, priceFor(providerId, job.os, job.arch ?? "x64", vcpu), job, quotaUnitForProvider(provider));
@@ -268,6 +392,11 @@ function doctorConfig(config) {
         continue;
       }
       const option2 = getRunnerOption(providerId, provider, job);
+      if (isSelfHosted(provider)) {
+        const reason = selfHostedSkipReason(provider, job);
+        entries.push(option2 ? { job: jobId, provider: providerId, status: "ok", runner: option2.runner, message: `self-hosted; ${selfHostedSlots(provider)} slot(s) without live state` } : { job: jobId, provider: providerId, status: "unsupported", message: reason ?? "self-hosted provider needs labels" });
+        continue;
+      }
       if (!option2) {
         entries.push({ job: jobId, provider: providerId, status: "unsupported", message: "no runner matches job requirements" });
         continue;
@@ -323,10 +452,10 @@ function validateConfig(config, path) {
   if (!config || config.version !== 1) {
     throw new Error(`${path}: expected version: 1`);
   }
-  if (!isRecord(config.providers)) {
+  if (!isRecord2(config.providers)) {
     throw new Error(`${path}: providers must be an object`);
   }
-  if (!isRecord(config.jobs)) {
+  if (!isRecord2(config.jobs)) {
     throw new Error(`${path}: jobs must be an object`);
   }
   for (const [id, provider] of Object.entries(config.providers)) {
@@ -337,12 +466,18 @@ function validateConfig(config, path) {
   }
 }
 function validateProvider(path, id, provider) {
-  if (!isRecord(provider)) {
+  if (!isRecord2(provider)) {
     throw new Error(`${path}: providers.${id} must be an object`);
+  }
+  if (provider.kind !== void 0 && provider.kind !== "self_hosted") {
+    throw new Error(`${path}: providers.${id}.kind must be self_hosted`);
+  }
+  if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
+    throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
   }
 }
 function validateJob(path, id, job) {
-  if (!isRecord(job)) {
+  if (!isRecord2(job)) {
     throw new Error(`${path}: jobs.${id} must be an object`);
   }
   if (!["linux", "windows", "macos"].includes(job.os)) {
@@ -352,7 +487,7 @@ function validateJob(path, id, job) {
     throw new Error(`${path}: jobs.${id}.arch must be x64 or arm64`);
   }
 }
-function isRecord(value) {
+function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -382,31 +517,46 @@ var import_node_path2 = require("path");
 var import_yaml2 = require("yaml");
 
 // src/resolve.ts
-function resolveFreelane(config, jobId) {
+function resolveFreelane(config, jobId, context = {}) {
   const job = config.jobs[jobId];
   if (!job) throw new Error(`unknown job: ${jobId}`);
   if (job.runner) {
     return directDecision(jobId, job);
   }
   const providerIds = job.providers ?? Object.keys(config.providers);
-  const candidates = providerIds.map((id) => candidateFor(config, id, job)).filter((candidate) => Boolean(candidate));
+  const skipped = skippedSelfHosted(config, providerIds, job, context);
+  const candidates = providerIds.map((id) => candidateFor(config, id, job, context)).filter((candidate) => Boolean(candidate));
   if (candidates.length === 0) {
-    throw new Error(`no enabled provider can satisfy job: ${jobId}`);
+    throw new Error(`no enabled provider can satisfy job: ${jobId}${skipped}`);
   }
   const free = candidates.find((candidate) => !candidate.paidRequired);
-  if (free) return decision(jobId, free, `selected ${free.option.provider} within configured free quota`);
-  const fallback = fallbackCandidate(config, job, candidates);
-  if (fallback) return decision(jobId, fallback, `fallback to ${fallback.option.provider}; free quota unavailable`);
+  if (free) return decision(jobId, free, `${selectedReason(config, free)}${skipped}`);
+  const fallback = fallbackCandidate(config, job, candidates, context);
+  if (fallback) return decision(jobId, fallback, `fallback to ${fallback.option.provider}; free quota unavailable${skipped}`);
   const paid = config.defaults?.paid ?? "avoid";
   if (paid === "forbid") {
     throw new Error(`free quota unavailable for job: ${jobId}`);
   }
-  return decision(jobId, candidates[0], `selected ${candidates[0].option.provider}; free quota unavailable`);
+  return decision(jobId, candidates[0], `selected ${candidates[0].option.provider}; free quota unavailable${skipped}`);
 }
-function candidateFor(config, providerId, job) {
+function selectedReason(config, candidate) {
+  const id = candidate.option.provider;
+  if (isSelfHosted(config.providers[id])) return `selected self-hosted ${id} with a free runner`;
+  return `selected ${id} within configured free quota`;
+}
+function skippedSelfHosted(config, providerIds, job, context) {
+  const notes = providerIds.flatMap((id) => {
+    const provider = config.providers[id];
+    if (!provider || provider.enabled === false || !isSelfHosted(provider)) return [];
+    const reason = selfHostedLabels(provider).length ? selfHostedSkipReason(provider, job, context) : "no labels configured";
+    return reason ? [`${id} skipped: ${reason}`] : [];
+  });
+  return notes.length ? ` (${notes.join("; ")})` : "";
+}
+function candidateFor(config, providerId, job, context) {
   const provider = config.providers[providerId];
   if (!provider || provider.enabled === false) return void 0;
-  const option2 = getRunnerOption(providerId, provider, job);
+  const option2 = getRunnerOption(providerId, provider, job, context);
   if (!option2) return void 0;
   const reserve = config.defaults?.reserve?.[providerId] ?? 0;
   const quota = quotaFor(provider, option2.quotaUnit, reserve);
@@ -414,12 +564,12 @@ function candidateFor(config, providerId, job) {
   const paidRequired = quota.total !== Number.POSITIVE_INFINITY && available < option2.quotaBurn;
   return { option: option2, available, paidRequired };
 }
-function fallbackCandidate(config, job, candidates) {
+function fallbackCandidate(config, job, candidates, context) {
   const fallbackIds = config.defaults?.fallback?.providers ?? [];
   for (const id of fallbackIds) {
     const existing = candidates.find((candidate) => candidate.option.provider === id);
     if (existing) return existing;
-    const fallback = candidateFor(config, id, job);
+    const fallback = candidateFor(config, id, job, context);
     if (fallback) return fallback;
   }
   return void 0;
@@ -552,7 +702,7 @@ function migrateGitHubActionsWorkflowContent(config, raw, options = {}) {
   const document = (0, import_yaml2.parseDocument)(raw, { keepSourceTokens: true });
   if (document.errors.length) throw new Error(`invalid workflow YAML: ${document.errors[0]?.message}`);
   const workflow = document.toJS();
-  if (!isRecord2(workflow.jobs)) throw new Error("workflow must define jobs");
+  if (!isRecord3(workflow.jobs)) throw new Error("workflow must define jobs");
   if (workflow.jobs.freelane && !options.force) {
     throw new Error("workflow already has a freelane job; pass --force to replace it");
   }
@@ -575,7 +725,7 @@ function migrateGitHubActionsWorkflowContent(config, raw, options = {}) {
   }
   for (const [workflowJob, job] of Object.entries(workflow.jobs)) {
     if (workflowJob === "freelane") continue;
-    if (!isRecord2(job)) {
+    if (!isRecord3(job)) {
       skipped.push({ workflowJob, reason: "job is not an object" });
       continue;
     }
@@ -802,7 +952,7 @@ function workflowRunsOn(config, job, alias) {
 function usesRunnerArray(config, job) {
   const jobConfig = config.jobs[job];
   const providerIds = jobConfig.providers ?? Object.keys(config.providers);
-  return Array.isArray(jobConfig.runner) || providerIds.some((provider) => Array.isArray(config.providers[provider]?.runner));
+  return Array.isArray(jobConfig.runner) || providerIds.some((provider) => Array.isArray(config.providers[provider]?.runner) || isSelfHosted(config.providers[provider]));
 }
 function sanitizeOutputName(value) {
   const sanitized = value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_/, "").replace(/_$/, "");
@@ -816,7 +966,7 @@ function yamlString(value) {
 function shellSafe(value) {
   return value.replace(/["`$\\]/g, "");
 }
-function isRecord2(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -834,11 +984,11 @@ async function collectGitHubUsage(options) {
   const days = options.days ?? DEFAULT_DAYS;
   const limit = options.limit ?? DEFAULT_LIMIT;
   const since = options.since ?? new Date(now.getTime() - days * 24 * 60 * 60 * 1e3);
-  const headers = githubHeaders(options.token);
-  const runs = await listRuns({ apiUrl, owner, repo, since, limit, headers, fetchImpl });
+  const headers2 = githubHeaders(options.token);
+  const runs = await listRuns({ apiUrl, owner, repo, since, limit, headers: headers2, fetchImpl });
   const jobs = [];
   for (const run of runs) {
-    const runJobs = await listJobs({ apiUrl, owner, repo, runId: run.id, headers, fetchImpl });
+    const runJobs = await listJobs({ apiUrl, owner, repo, runId: run.id, headers: headers2, fetchImpl });
     for (const job of runJobs) {
       const usageJob = usageJobFromWorkflowJob(job);
       if (usageJob) jobs.push(usageJob);
@@ -1016,20 +1166,20 @@ async function listJobs(options) {
   }
   return jobs;
 }
-async function requestJson(fetchImpl, url, headers) {
-  const response = await fetchImpl(url, { headers });
+async function requestJson(fetchImpl, url, headers2) {
+  const response = await fetchImpl(url, { headers: headers2 });
   if (!response.ok) {
     throw new Error(`GitHub API request failed: ${response.status} ${response.statusText}`);
   }
   return response.json();
 }
 function githubHeaders(token) {
-  const headers = {
+  const headers2 = {
     Accept: "application/vnd.github+json",
     "User-Agent": "freelane-ci"
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
+  if (token) headers2.Authorization = `Bearer ${token}`;
+  return headers2;
 }
 function normalizeRepo(repo) {
   if (!/^[^/]+\/[^/]+$/.test(repo)) {
@@ -1090,15 +1240,17 @@ function writeStarterConfig(options = {}) {
 }
 
 // src/plan.ts
-function planFreelane(config, jobIds = Object.keys(config.jobs)) {
+function planFreelane(config, jobIds = Object.keys(config.jobs), context = {}) {
   const working = copyConfig(config);
   const decisions = jobIds.map((jobId) => {
-    const decision2 = resolveFreelane(working, jobId);
+    const decision2 = resolveFreelane(working, jobId, context);
     const planned = {
       ...decision2,
       remaining: remainingAfter(decision2.available, decision2.quotaBurn)
     };
-    consumeQuota(working.providers[decision2.provider], decision2.quotaUnit, decision2.quotaBurn);
+    const provider = working.providers[decision2.provider];
+    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider);
+    else consumeQuota(provider, decision2.quotaUnit, decision2.quotaBurn);
     return planned;
   });
   return { decisions };
@@ -1246,12 +1398,12 @@ function setupGitHubActions(options) {
 function discoverWorkflow(path) {
   const raw = (0, import_node_fs5.readFileSync)(path, "utf8");
   const workflow = (0, import_yaml3.parse)(raw);
-  if (!isRecord3(workflow.jobs)) throw new Error(`${path} must define jobs`);
+  if (!isRecord4(workflow.jobs)) throw new Error(`${path} must define jobs`);
   const jobs = [];
   const skipped = [];
   for (const [id, value] of Object.entries(workflow.jobs)) {
     if (id === "freelane") continue;
-    if (!isRecord3(value) || typeof value["runs-on"] !== "string") {
+    if (!isRecord4(value) || typeof value["runs-on"] !== "string") {
       skipped.push({ workflowJob: id, reason: "runs-on is not a literal string" });
       continue;
     }
@@ -1329,7 +1481,7 @@ function normalizeProviders(values) {
 function relativeConfigPath(cwd, configPath) {
   return (0, import_node_path5.relative)(cwd, configPath).replace(/\\/g, "/");
 }
-function isRecord3(value) {
+function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -1475,8 +1627,67 @@ var freelane_schema_default = {
           minLength: 1
         },
         scope: {
-          enum: ["user", "org", "enterprise"]
+          enum: ["user", "org", "enterprise", "repo"]
+        },
+        kind: {
+          description: "self_hosted routes to your own runners while one is free.",
+          const: "self_hosted"
+        },
+        labels: {
+          description: "Self-hosted: labels every runner in the pool carries; used as the runs-on array.",
+          type: "array",
+          items: {
+            type: "string",
+            minLength: 1
+          },
+          minItems: 1
+        },
+        os: {
+          enum: ["linux", "windows", "macos"]
+        },
+        arch: {
+          enum: ["x64", "arm64"]
+        },
+        vcpu: {
+          type: "number",
+          minimum: 1
+        },
+        max_concurrency: {
+          description: "Self-hosted: slots assumed without live runner state.",
+          type: "integer",
+          minimum: 0
+        },
+        max_queue: {
+          description: "Self-hosted: jobs allowed to wait for a busy runner before falling through.",
+          type: "integer",
+          minimum: 0
+        },
+        allow_public: {
+          description: "Self-hosted: allow routing from public repositories. Default false.",
+          type: "boolean"
+        },
+        free_slots: {
+          description: "Self-hosted runtime state, normally set by live capacity sync.",
+          type: "integer"
         }
+      },
+      if: {
+        required: ["kind"],
+        properties: {
+          kind: {
+            const: "self_hosted"
+          }
+        }
+      },
+      then: {
+        anyOf: [
+          {
+            required: ["labels"]
+          },
+          {
+            required: ["runner"]
+          }
+        ]
       }
     },
     job: {
@@ -1508,6 +1719,10 @@ var freelane_schema_default = {
         },
         runner: {
           $ref: "#/$defs/runner"
+        },
+        needs_docker: {
+          description: "Job needs a Docker daemon (services, container, docker run); never routed to self-hosted pools.",
+          type: "boolean"
         }
       }
     }
@@ -1544,11 +1759,11 @@ function formatValidation(result, format) {
   ].join("\n") + "\n";
 }
 function semanticIssues(config) {
-  if (!isRecord4(config) || !isRecord4(config.providers) || !isRecord4(config.jobs)) return [];
+  if (!isRecord5(config) || !isRecord5(config.providers) || !isRecord5(config.jobs)) return [];
   const issues = [];
   const providerIds = new Set(Object.keys(config.providers));
-  if (isRecord4(config.defaults)) {
-    if (isRecord4(config.defaults.reserve)) {
+  if (isRecord5(config.defaults)) {
+    if (isRecord5(config.defaults.reserve)) {
       for (const providerId of Object.keys(config.defaults.reserve)) {
         if (!providerIds.has(providerId)) {
           issues.push({
@@ -1558,12 +1773,12 @@ function semanticIssues(config) {
         }
       }
     }
-    if (isRecord4(config.defaults.fallback)) {
+    if (isRecord5(config.defaults.fallback)) {
       issues.push(...providerReferenceIssues(config.defaults.fallback.providers, pointer("defaults", "fallback", "providers"), providerIds));
     }
   }
   for (const [jobId, job] of Object.entries(config.jobs)) {
-    if (isRecord4(job)) {
+    if (isRecord5(job)) {
       issues.push(...providerReferenceIssues(job.providers, pointer("jobs", jobId, "providers"), providerIds));
     }
   }
@@ -1582,7 +1797,7 @@ function providerReferenceIssues(value, path, providerIds) {
 function pointer(...segments) {
   return `/${segments.map((segment) => segment.replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}`;
 }
-function isRecord4(value) {
+function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -1678,6 +1893,7 @@ function copyConfig2(config) {
   DEFAULT_ACTION_REF,
   DEFAULT_USAGE_STATE,
   DEFAULT_WORKFLOW_OUTPUT,
+  applySelfHostedCapacity,
   applyUsageState,
   applyUsageStateIfPresent,
   collectGitHubUsage,
@@ -1695,6 +1911,7 @@ function copyConfig2(config) {
   getRunnerOption,
   githubActionsAliases,
   inferProvider,
+  isSelfHosted,
   learnedEstimateMinutes,
   listProviders,
   loadConfig,
@@ -1706,7 +1923,9 @@ function copyConfig2(config) {
   quotaFor,
   resolveFreelane,
   roundQuota,
+  routeContextFromEvent,
   sanitizeOutputName,
+  selfHostedSlots,
   setupGitHubActions,
   starterConfig,
   usageReport,

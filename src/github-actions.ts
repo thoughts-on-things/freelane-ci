@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { resolveFreelane } from "./resolve";
+import { isSelfHosted } from "./self-hosted";
 import type { FreelaneConfig } from "./types";
 
 export const DEFAULT_WORKFLOW_OUTPUT = ".github/workflows/freelane-ci.yml";
@@ -471,7 +472,7 @@ function usesRunnerArray(config: FreelaneConfig, job: string): boolean {
   const jobConfig = config.jobs[job];
   const providerIds = jobConfig.providers ?? Object.keys(config.providers);
   return Array.isArray(jobConfig.runner)
-    || providerIds.some((provider) => Array.isArray(config.providers[provider]?.runner));
+    || providerIds.some((provider) => Array.isArray(config.providers[provider]?.runner) || isSelfHosted(config.providers[provider]));
 }
 
 export function sanitizeOutputName(value: string): string {

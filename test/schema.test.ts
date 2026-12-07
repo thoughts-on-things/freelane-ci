@@ -8,7 +8,7 @@ const ajv = new Ajv2020({ allErrors: true });
 const validate = ajv.compile(schema);
 
 describe("freelane schema", () => {
-  it.each([".freelane.example.yml", "examples/freelane.yml"])("validates %s", (path) => {
+  it.each([".freelane.example.yml", "examples/freelane.yml", "examples/freelane-self-hosted.yml"])("validates %s", (path) => {
     const config = parse(readFileSync(path, "utf8"));
 
     expect(validate(config), JSON.stringify(validate.errors, null, 2)).toBe(true);

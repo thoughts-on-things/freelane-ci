@@ -20,6 +20,21 @@ network access, and logs.
 - Give the router token Actions read permission only. Generated workflows pass
   the scoped `${{ github.token }}` and do not require a stored secret.
 
+## Self-Hosted Runners
+
+Self-hosted runners run untrusted code from whoever can trigger a workflow.
+Freelane adds two guards on top of GitHub's own runner group settings:
+
+- It never routes a public repository's jobs to a `self_hosted` provider unless
+  the provider sets `allow_public: true`. Visibility comes from the event
+  payload, and anything but an explicit private repository counts as public.
+- It never routes pull requests from forks to a `self_hosted` provider.
+
+Keep the runner group's "Allow public repositories" setting off as well.
+Freelane only chooses labels, so a workflow that hardcodes self-hosted labels
+bypasses it. `runners_token` only needs to read runners. Freelane never
+registers or removes them.
+
 ## Non-Goals
 
 Freelane does not create provider accounts, bypass quotas, or hide usage from CI

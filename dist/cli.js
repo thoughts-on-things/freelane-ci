@@ -62,6 +62,12 @@ function validateProvider(path, id, provider) {
   if (!isRecord(provider)) {
     throw new Error(`${path}: providers.${id} must be an object`);
   }
+  if (provider.kind !== void 0 && provider.kind !== "self_hosted") {
+    throw new Error(`${path}: providers.${id}.kind must be self_hosted`);
+  }
+  if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
+    throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
+  }
 }
 function validateJob(path, id, job) {
   if (!isRecord(job)) {
@@ -115,6 +121,45 @@ function roundQuota(value) {
   return Math.round(value * 1e4) / 1e4;
 }
 
+// src/self-hosted.ts
+function isSelfHosted(provider) {
+  return provider?.kind === "self_hosted";
+}
+function selfHostedLabels(provider) {
+  if (provider.labels?.length) return provider.labels;
+  if (Array.isArray(provider.runner)) return provider.runner;
+  if (typeof provider.runner === "string") return [provider.runner];
+  return [];
+}
+function selfHostedSkipReason(provider, job, context = {}) {
+  if (context.repositoryPrivate === false && !provider.allow_public) return "public repository";
+  if (context.forkPullRequest) return "pull request from a fork";
+  if (job.needs_docker) return "job needs Docker";
+  if (provider.os && provider.os !== job.os) return `pool serves ${provider.os}`;
+  if ((provider.arch ?? "x64") !== (job.arch ?? "x64")) return `pool serves ${provider.arch ?? "x64"}`;
+  if (provider.vcpu !== void 0 && (job.min_vcpu ?? 0) > provider.vcpu) return `pool has ${provider.vcpu} vCPU`;
+  if (selfHostedSlots(provider) <= 0) return "no free runner";
+  return void 0;
+}
+function selfHostedSlots(provider) {
+  const free = provider.free_slots ?? provider.max_concurrency ?? 1;
+  return free + (provider.max_queue ?? 0);
+}
+function selfHostedRunner(providerId, provider, job, context) {
+  const labels = selfHostedLabels(provider);
+  if (!labels.length || selfHostedSkipReason(provider, job, context)) return void 0;
+  return {
+    provider: providerId,
+    runner: labels,
+    vcpu: provider.vcpu ?? job.min_vcpu ?? 2,
+    quotaBurn: 0,
+    quotaUnit: "unlimited"
+  };
+}
+function consumeSelfHostedSlot(provider) {
+  provider.free_slots = (provider.free_slots ?? provider.max_concurrency ?? 1) - 1;
+}
+
 // src/providers.ts
 var VCPU_SIZES = [2, 4, 8, 16, 32];
 var providerFactories = {
@@ -124,7 +169,8 @@ var providerFactories = {
   warpbuild: warpbuildRunner,
   namespace: namespaceRunner
 };
-function getRunnerOption(providerId, provider, job) {
+function getRunnerOption(providerId, provider, job, context) {
+  if (isSelfHosted(provider)) return selfHostedRunner(providerId, provider, job, context);
   if (provider.runner) {
     const vcpu = job.min_vcpu ?? 2;
     return option(providerId, provider.runner, vcpu, priceFor(providerId, job.os, job.arch ?? "x64", vcpu), job, quotaUnitForProvider(provider));
@@ -273,6 +319,11 @@ function doctorConfig(config) {
         continue;
       }
       const option2 = getRunnerOption(providerId, provider, job);
+      if (isSelfHosted(provider)) {
+        const reason = selfHostedSkipReason(provider, job);
+        entries.push(option2 ? { job: jobId, provider: providerId, status: "ok", runner: option2.runner, message: `self-hosted; ${selfHostedSlots(provider)} slot(s) without live state` } : { job: jobId, provider: providerId, status: "unsupported", message: reason ?? "self-hosted provider needs labels" });
+        continue;
+      }
       if (!option2) {
         entries.push({ job: jobId, provider: providerId, status: "unsupported", message: "no runner matches job requirements" });
         continue;
@@ -329,31 +380,46 @@ var import_node_path2 = require("path");
 var import_yaml2 = require("yaml");
 
 // src/resolve.ts
-function resolveFreelane(config, jobId) {
+function resolveFreelane(config, jobId, context = {}) {
   const job = config.jobs[jobId];
   if (!job) throw new Error(`unknown job: ${jobId}`);
   if (job.runner) {
     return directDecision(jobId, job);
   }
   const providerIds = job.providers ?? Object.keys(config.providers);
-  const candidates = providerIds.map((id) => candidateFor(config, id, job)).filter((candidate) => Boolean(candidate));
+  const skipped = skippedSelfHosted(config, providerIds, job, context);
+  const candidates = providerIds.map((id) => candidateFor(config, id, job, context)).filter((candidate) => Boolean(candidate));
   if (candidates.length === 0) {
-    throw new Error(`no enabled provider can satisfy job: ${jobId}`);
+    throw new Error(`no enabled provider can satisfy job: ${jobId}${skipped}`);
   }
   const free = candidates.find((candidate) => !candidate.paidRequired);
-  if (free) return decision(jobId, free, `selected ${free.option.provider} within configured free quota`);
-  const fallback = fallbackCandidate(config, job, candidates);
-  if (fallback) return decision(jobId, fallback, `fallback to ${fallback.option.provider}; free quota unavailable`);
+  if (free) return decision(jobId, free, `${selectedReason(config, free)}${skipped}`);
+  const fallback = fallbackCandidate(config, job, candidates, context);
+  if (fallback) return decision(jobId, fallback, `fallback to ${fallback.option.provider}; free quota unavailable${skipped}`);
   const paid = config.defaults?.paid ?? "avoid";
   if (paid === "forbid") {
     throw new Error(`free quota unavailable for job: ${jobId}`);
   }
-  return decision(jobId, candidates[0], `selected ${candidates[0].option.provider}; free quota unavailable`);
+  return decision(jobId, candidates[0], `selected ${candidates[0].option.provider}; free quota unavailable${skipped}`);
 }
-function candidateFor(config, providerId, job) {
+function selectedReason(config, candidate) {
+  const id = candidate.option.provider;
+  if (isSelfHosted(config.providers[id])) return `selected self-hosted ${id} with a free runner`;
+  return `selected ${id} within configured free quota`;
+}
+function skippedSelfHosted(config, providerIds, job, context) {
+  const notes = providerIds.flatMap((id) => {
+    const provider = config.providers[id];
+    if (!provider || provider.enabled === false || !isSelfHosted(provider)) return [];
+    const reason = selfHostedLabels(provider).length ? selfHostedSkipReason(provider, job, context) : "no labels configured";
+    return reason ? [`${id} skipped: ${reason}`] : [];
+  });
+  return notes.length ? ` (${notes.join("; ")})` : "";
+}
+function candidateFor(config, providerId, job, context) {
   const provider = config.providers[providerId];
   if (!provider || provider.enabled === false) return void 0;
-  const option2 = getRunnerOption(providerId, provider, job);
+  const option2 = getRunnerOption(providerId, provider, job, context);
   if (!option2) return void 0;
   const reserve = config.defaults?.reserve?.[providerId] ?? 0;
   const quota = quotaFor(provider, option2.quotaUnit, reserve);
@@ -361,12 +427,12 @@ function candidateFor(config, providerId, job) {
   const paidRequired = quota.total !== Number.POSITIVE_INFINITY && available < option2.quotaBurn;
   return { option: option2, available, paidRequired };
 }
-function fallbackCandidate(config, job, candidates) {
+function fallbackCandidate(config, job, candidates, context) {
   const fallbackIds = config.defaults?.fallback?.providers ?? [];
   for (const id of fallbackIds) {
     const existing = candidates.find((candidate) => candidate.option.provider === id);
     if (existing) return existing;
-    const fallback = candidateFor(config, id, job);
+    const fallback = candidateFor(config, id, job, context);
     if (fallback) return fallback;
   }
   return void 0;
@@ -749,7 +815,7 @@ function workflowRunsOn(config, job, alias) {
 function usesRunnerArray(config, job) {
   const jobConfig = config.jobs[job];
   const providerIds = jobConfig.providers ?? Object.keys(config.providers);
-  return Array.isArray(jobConfig.runner) || providerIds.some((provider) => Array.isArray(config.providers[provider]?.runner));
+  return Array.isArray(jobConfig.runner) || providerIds.some((provider) => Array.isArray(config.providers[provider]?.runner) || isSelfHosted(config.providers[provider]));
 }
 function sanitizeOutputName(value) {
   const sanitized = value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_/, "").replace(/_$/, "");
@@ -1042,15 +1108,17 @@ function writeStarterConfig(options = {}) {
 }
 
 // src/plan.ts
-function planFreelane(config, jobIds = Object.keys(config.jobs)) {
+function planFreelane(config, jobIds = Object.keys(config.jobs), context = {}) {
   const working = copyConfig(config);
   const decisions = jobIds.map((jobId) => {
-    const decision2 = resolveFreelane(working, jobId);
+    const decision2 = resolveFreelane(working, jobId, context);
     const planned = {
       ...decision2,
       remaining: remainingAfter(decision2.available, decision2.quotaBurn)
     };
-    consumeQuota(working.providers[decision2.provider], decision2.quotaUnit, decision2.quotaBurn);
+    const provider = working.providers[decision2.provider];
+    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider);
+    else consumeQuota(provider, decision2.quotaUnit, decision2.quotaBurn);
     return planned;
   });
   return { decisions };
@@ -1294,8 +1362,67 @@ var freelane_schema_default = {
           minLength: 1
         },
         scope: {
-          enum: ["user", "org", "enterprise"]
+          enum: ["user", "org", "enterprise", "repo"]
+        },
+        kind: {
+          description: "self_hosted routes to your own runners while one is free.",
+          const: "self_hosted"
+        },
+        labels: {
+          description: "Self-hosted: labels every runner in the pool carries; used as the runs-on array.",
+          type: "array",
+          items: {
+            type: "string",
+            minLength: 1
+          },
+          minItems: 1
+        },
+        os: {
+          enum: ["linux", "windows", "macos"]
+        },
+        arch: {
+          enum: ["x64", "arm64"]
+        },
+        vcpu: {
+          type: "number",
+          minimum: 1
+        },
+        max_concurrency: {
+          description: "Self-hosted: slots assumed without live runner state.",
+          type: "integer",
+          minimum: 0
+        },
+        max_queue: {
+          description: "Self-hosted: jobs allowed to wait for a busy runner before falling through.",
+          type: "integer",
+          minimum: 0
+        },
+        allow_public: {
+          description: "Self-hosted: allow routing from public repositories. Default false.",
+          type: "boolean"
+        },
+        free_slots: {
+          description: "Self-hosted runtime state, normally set by live capacity sync.",
+          type: "integer"
         }
+      },
+      if: {
+        required: ["kind"],
+        properties: {
+          kind: {
+            const: "self_hosted"
+          }
+        }
+      },
+      then: {
+        anyOf: [
+          {
+            required: ["labels"]
+          },
+          {
+            required: ["runner"]
+          }
+        ]
       }
     },
     job: {
@@ -1327,6 +1454,10 @@ var freelane_schema_default = {
         },
         runner: {
           $ref: "#/$defs/runner"
+        },
+        needs_docker: {
+          description: "Job needs a Docker daemon (services, container, docker run); never routed to self-hosted pools.",
+          type: "boolean"
         }
       }
     }

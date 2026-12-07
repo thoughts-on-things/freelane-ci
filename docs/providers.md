@@ -114,3 +114,59 @@ providers:
     enabled: true
     profile: default
 ```
+
+## Self-hosted
+
+Any provider with `kind: self_hosted` routes to your own runners. Freelane picks
+it only while the pool has a free runner. Otherwise the job falls through to
+the next provider in the job's list, so a typical chain is
+`[pool, blacksmith, github]`: your runners first, free credits next,
+GitHub-hosted last.
+
+```yaml
+providers:
+  pool:
+    kind: self_hosted
+    labels: [self-hosted, linux, x64, freelane-pool]
+    os: linux
+    arch: x64
+    vcpu: 2
+    scope: org        # org runners; omit for repository runners
+    owner: my-org     # defaults to the repository owner
+    max_concurrency: 1
+    max_queue: 0
+```
+
+`labels` become the job's `runs-on` array, so workflows read the
+`<alias>_runs_on` output with `fromJSON(...)`. `migrate` and `setup` do this
+automatically when a job lists a self-hosted provider.
+
+The pool is skipped when:
+
+- the repository is public, unless `allow_public: true`
+- the event is a pull request from a fork
+- the job sets `needs_docker: true`
+- the job's os, arch or `min_vcpu` doesn't fit the pool
+- no slot is free
+
+Freelane works out free slots when the action runs:
+
+| Mode | Input | Free slots |
+| --- | --- | --- |
+| Live runners | `runners_token` | idle online runners with every label, minus this repository's queued jobs for those labels |
+| Token only | `token` | `max_concurrency` minus this repository's queued and running jobs for those labels |
+| No token (CLI preview) | none | `max_concurrency`, default 1 |
+
+`max_queue` lets that many extra jobs wait for a busy runner instead of
+falling through. A batch plan uses one slot per job, so set `max_queue` when
+sequential jobs (`needs:`) should share one runner.
+
+`runners_token` must list self-hosted runners: a GitHub App installation token
+with Self-hosted runners read (organization) or Administration read
+(repository), usually from `actions/create-github-app-token`. If the runner API
+fails, Freelane skips self-hosted providers for that run rather than send jobs
+to a pool it can't see. Token-only mode can't see other repositories or
+offline runners. Use live runners mode when several repositories share a pool.
+
+Example: [examples/freelane-self-hosted.yml](../examples/freelane-self-hosted.yml)
+and [the routed workflow](../examples/github-actions/freelane-self-hosted.yml).

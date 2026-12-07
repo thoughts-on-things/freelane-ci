@@ -1,8 +1,9 @@
-import type { Candidate, FreelaneConfig, JobConfig, RoutingDecision } from "./types";
+import type { Candidate, FreelaneConfig, JobConfig, RouteContext, RoutingDecision } from "./types";
 import { getRunnerOption } from "./providers";
 import { quotaFor, roundQuota } from "./quota";
+import { isSelfHosted, selfHostedLabels, selfHostedSkipReason } from "./self-hosted";
 
-export function resolveFreelane(config: FreelaneConfig, jobId: string): RoutingDecision {
+export function resolveFreelane(config: FreelaneConfig, jobId: string, context: RouteContext = {}): RoutingDecision {
   const job = config.jobs[jobId];
   if (!job) throw new Error(`unknown job: ${jobId}`);
 
@@ -11,33 +12,50 @@ export function resolveFreelane(config: FreelaneConfig, jobId: string): RoutingD
   }
 
   const providerIds = job.providers ?? Object.keys(config.providers);
+  const skipped = skippedSelfHosted(config, providerIds, job, context);
   const candidates = providerIds
-    .map((id) => candidateFor(config, id, job))
+    .map((id) => candidateFor(config, id, job, context))
     .filter((candidate): candidate is Candidate => Boolean(candidate));
 
   if (candidates.length === 0) {
-    throw new Error(`no enabled provider can satisfy job: ${jobId}`);
+    throw new Error(`no enabled provider can satisfy job: ${jobId}${skipped}`);
   }
 
   const free = candidates.find((candidate) => !candidate.paidRequired);
-  if (free) return decision(jobId, free, `selected ${free.option.provider} within configured free quota`);
+  if (free) return decision(jobId, free, `${selectedReason(config, free)}${skipped}`);
 
-  const fallback = fallbackCandidate(config, job, candidates);
-  if (fallback) return decision(jobId, fallback, `fallback to ${fallback.option.provider}; free quota unavailable`);
+  const fallback = fallbackCandidate(config, job, candidates, context);
+  if (fallback) return decision(jobId, fallback, `fallback to ${fallback.option.provider}; free quota unavailable${skipped}`);
 
   const paid = config.defaults?.paid ?? "avoid";
   if (paid === "forbid") {
     throw new Error(`free quota unavailable for job: ${jobId}`);
   }
 
-  return decision(jobId, candidates[0], `selected ${candidates[0].option.provider}; free quota unavailable`);
+  return decision(jobId, candidates[0], `selected ${candidates[0].option.provider}; free quota unavailable${skipped}`);
 }
 
-function candidateFor(config: FreelaneConfig, providerId: string, job: JobConfig): Candidate | undefined {
+function selectedReason(config: FreelaneConfig, candidate: Candidate): string {
+  const id = candidate.option.provider;
+  if (isSelfHosted(config.providers[id])) return `selected self-hosted ${id} with a free runner`;
+  return `selected ${id} within configured free quota`;
+}
+
+function skippedSelfHosted(config: FreelaneConfig, providerIds: string[], job: JobConfig, context: RouteContext): string {
+  const notes = providerIds.flatMap((id) => {
+    const provider = config.providers[id];
+    if (!provider || provider.enabled === false || !isSelfHosted(provider)) return [];
+    const reason = selfHostedLabels(provider).length ? selfHostedSkipReason(provider, job, context) : "no labels configured";
+    return reason ? [`${id} skipped: ${reason}`] : [];
+  });
+  return notes.length ? ` (${notes.join("; ")})` : "";
+}
+
+function candidateFor(config: FreelaneConfig, providerId: string, job: JobConfig, context: RouteContext): Candidate | undefined {
   const provider = config.providers[providerId];
   if (!provider || provider.enabled === false) return undefined;
 
-  const option = getRunnerOption(providerId, provider, job);
+  const option = getRunnerOption(providerId, provider, job, context);
   if (!option) return undefined;
 
   const reserve = config.defaults?.reserve?.[providerId] ?? 0;
@@ -48,12 +66,12 @@ function candidateFor(config: FreelaneConfig, providerId: string, job: JobConfig
   return { option, available, paidRequired };
 }
 
-function fallbackCandidate(config: FreelaneConfig, job: JobConfig, candidates: Candidate[]): Candidate | undefined {
+function fallbackCandidate(config: FreelaneConfig, job: JobConfig, candidates: Candidate[], context: RouteContext): Candidate | undefined {
   const fallbackIds = config.defaults?.fallback?.providers ?? [];
   for (const id of fallbackIds) {
     const existing = candidates.find((candidate) => candidate.option.provider === id);
     if (existing) return existing;
-    const fallback = candidateFor(config, id, job);
+    const fallback = candidateFor(config, id, job, context);
     if (fallback) return fallback;
   }
   return undefined;

@@ -72,6 +72,10 @@ providers:
     runner: blacksmith-4vcpu-ubuntu-2404
 ```
 
+Self-hosted providers use `kind: self_hosted` plus `labels`, and optionally
+`os`, `arch`, `vcpu`, `scope`, `owner`, `max_concurrency`, `max_queue` and
+`allow_public`. See [Providers](providers.md#self-hosted).
+
 ## Jobs
 
 Required:
@@ -85,6 +89,7 @@ Optional:
 - `estimate_minutes`: optional manual override; normally learned from Actions history
 - `providers`
 - `runner`
+- `needs_docker`: the job needs a Docker daemon (`services:`, `container:`); never routed to self-hosted pools
 
 `runner` on a job bypasses provider routing.
 

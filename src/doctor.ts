@@ -1,6 +1,7 @@
 import type { FreelaneConfig, QuotaUnit } from "./types";
 import { getRunnerOption } from "./providers";
 import { displayUnit, quotaFor, roundQuota } from "./quota";
+import { isSelfHosted, selfHostedSkipReason, selfHostedSlots } from "./self-hosted";
 
 export type DoctorStatus = "ok" | "disabled" | "missing" | "unsupported" | "quota-low";
 
@@ -37,6 +38,13 @@ export function doctorConfig(config: FreelaneConfig): DoctorReport {
       }
 
       const option = getRunnerOption(providerId, provider, job);
+      if (isSelfHosted(provider)) {
+        const reason = selfHostedSkipReason(provider, job);
+        entries.push(option
+          ? { job: jobId, provider: providerId, status: "ok", runner: option.runner, message: `self-hosted; ${selfHostedSlots(provider)} slot(s) without live state` }
+          : { job: jobId, provider: providerId, status: "unsupported", message: reason ?? "self-hosted provider needs labels" });
+        continue;
+      }
       if (!option) {
         entries.push({ job: jobId, provider: providerId, status: "unsupported", message: "no runner matches job requirements" });
         continue;

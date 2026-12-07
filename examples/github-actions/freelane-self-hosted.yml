@@ -1,0 +1,44 @@
+name: routed-ci-self-hosted
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  freelane:
+    name: Choose runners
+    runs-on: ubuntu-latest
+    outputs:
+      test_linux_runs_on: ${{ steps.route.outputs.test_linux_runs_on }}
+    steps:
+      - uses: actions/checkout@v7
+      # Optional: live runner state. The App needs Self-hosted runners: read.
+      - id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.FREELANE_APP_ID }}
+          private-key: ${{ secrets.FREELANE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+      - id: route
+        name: Route workflow jobs
+        uses: thoughts-on-things/freelane-ci@v0
+        with:
+          config: examples/freelane-self-hosted.yml
+          jobs: '[{"job":"test-linux","alias":"test_linux"}]'
+          token: ${{ github.token }}
+          runners_token: ${{ steps.app.outputs.token }}
+          repository: ${{ github.repository }}
+
+  test:
+    needs:
+      - freelane
+    runs-on: ${{ fromJSON(needs.freelane.outputs.test_linux_runs_on) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test

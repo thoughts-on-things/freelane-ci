@@ -10,6 +10,7 @@
 - CLI-generated GitHub Actions workflows
 - GitHub Actions workflow migration
 - Config schema docs and examples
+- Self-hosted providers with capacity routing and public-repo guards
 
 ## Next
 

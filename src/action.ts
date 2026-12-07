@@ -1,11 +1,13 @@
 import * as core from "@actions/core";
+import { existsSync, readFileSync } from "node:fs";
 import { loadConfig } from "./config";
 import { collectGitHubUsage } from "./github-usage";
 import { planFreelane } from "./plan";
 import { displayUnit, roundQuota } from "./quota";
 import { resolveFreelane } from "./resolve";
 import { formatValidation, validateConfigFile } from "./schema";
-import type { FreelaneConfig, RoutingDecision } from "./types";
+import { applySelfHostedCapacity, isSelfHosted, routeContextFromEvent } from "./self-hosted";
+import type { FreelaneConfig, RouteContext, RoutingDecision } from "./types";
 import { applyUsageState } from "./usage-state";
 
 interface BatchJob {
@@ -24,10 +26,11 @@ export async function run(): Promise<void> {
     if (!validation.valid) throw new Error(formatValidation(validation, "text").trim());
   }
 
-  const config = await configWithLiveUsage(loadConfig(configPath));
+  const config = await configWithLiveCapacity(await configWithLiveUsage(loadConfig(configPath)));
+  const context = routeContext();
   if (jobsInput) {
     const jobs = parseBatchJobs(jobsInput);
-    const plan = planFreelane(config, jobs.map((item) => item.job));
+    const plan = planFreelane(config, jobs.map((item) => item.job), context);
     for (const [index, item] of jobs.entries()) setBatchOutputs(item.alias, plan.decisions[index]!);
     logBatch(plan.decisions);
     for (const decision of plan.decisions) warnIfPaid(config, decision);
@@ -35,7 +38,7 @@ export async function run(): Promise<void> {
     return;
   }
 
-  const decision = resolveFreelane(config, job);
+  const decision = resolveFreelane(config, job, context);
   setLegacyOutputs(decision);
   logDecision(decision);
   warnIfPaid(config, decision);
@@ -63,6 +66,38 @@ async function configWithLiveUsage(config: FreelaneConfig): Promise<FreelaneConf
     core.warning(`Could not sync live usage; routing with configured state: ${error instanceof Error ? error.message : String(error)}`);
     return config;
   }
+}
+
+async function configWithLiveCapacity(config: FreelaneConfig): Promise<FreelaneConfig> {
+  if (!Object.values(config.providers).some(isSelfHosted)) return config;
+  const token = core.getInput("token");
+  const runnersToken = core.getInput("runners_token");
+  const repo = core.getInput("repository") || process.env.GITHUB_REPOSITORY;
+  if (!repo || (!token && !runnersToken)) {
+    core.warning("Self-hosted capacity unknown without a token; using configured max_concurrency.");
+    return config;
+  }
+
+  try {
+    const next = await applySelfHostedCapacity(config, { repo, token: token || runnersToken, runnersToken: runnersToken || undefined });
+    for (const [id, provider] of Object.entries(next.providers)) {
+      if (isSelfHosted(provider)) core.info(`Self-hosted ${id}: ${provider.free_slots} free slot(s) (${runnersToken ? "live runners" : "max_concurrency"}).`);
+    }
+    return next;
+  } catch (error) {
+    // Unknown capacity must not strand jobs on a dead pool.
+    core.warning(`Could not read self-hosted capacity; skipping self-hosted providers: ${error instanceof Error ? error.message : String(error)}`);
+    return {
+      ...config,
+      providers: Object.fromEntries(Object.entries(config.providers).map(([id, provider]) => [id, isSelfHosted(provider) ? { ...provider, free_slots: 0, max_queue: 0 } : provider]))
+    };
+  }
+}
+
+function routeContext(): RouteContext {
+  const path = process.env.GITHUB_EVENT_PATH;
+  const event = path && existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as unknown : undefined;
+  return routeContextFromEvent(event);
 }
 
 function parseBatchJobs(value: string): BatchJob[] {
