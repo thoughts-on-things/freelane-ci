@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.6.0...v0.7.0) (2026-12-07)
+
+
+### Features
+
+* **runner:** mint JIT configs in the runner when no broker is reachable ([#40](https://github.com/thoughts-on-things/freelane-ci/issues/40)) ([b62bb8d](https://github.com/thoughts-on-things/freelane-ci/commit/b62bb8d71e57768d6759985274c5677bc7bacdae))
+
 ## [0.6.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.5.0...v0.6.0) (2026-12-07)
 
 
