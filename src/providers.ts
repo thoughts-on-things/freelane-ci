@@ -1,5 +1,6 @@
-import type { JobConfig, ProviderConfig, QuotaUnit, RunnerOption, RunnerOs } from "./types";
+import type { JobConfig, ProviderConfig, QuotaUnit, RouteContext, RunnerOption, RunnerOs } from "./types";
 import { quotaUnitForProvider } from "./quota";
+import { isSelfHosted, selfHostedRunner } from "./self-hosted";
 
 type ProviderFactory = (provider: ProviderConfig, job: JobConfig) => RunnerOption | undefined;
 
@@ -16,8 +17,11 @@ export const providerFactories: Record<string, ProviderFactory> = {
 export function getRunnerOption(
   providerId: string,
   provider: ProviderConfig,
-  job: JobConfig
+  job: JobConfig,
+  context?: RouteContext
 ): RunnerOption | undefined {
+  if (isSelfHosted(provider)) return selfHostedRunner(providerId, provider, job, context);
+
   if (provider.runner) {
     const vcpu = job.min_vcpu ?? 2;
     return option(providerId, provider.runner, vcpu, priceFor(providerId, job.os, job.arch ?? "x64", vcpu), job, quotaUnitForProvider(provider));

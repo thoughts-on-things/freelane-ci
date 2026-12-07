@@ -43,6 +43,12 @@ function validateProvider(path: string, id: string, provider: ProviderConfig): v
   if (!isRecord(provider)) {
     throw new Error(`${path}: providers.${id} must be an object`);
   }
+  if (provider.kind !== undefined && provider.kind !== "self_hosted") {
+    throw new Error(`${path}: providers.${id}.kind must be self_hosted`);
+  }
+  if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
+    throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
+  }
 }
 
 function validateJob(path: string, id: string, job: JobConfig): void {

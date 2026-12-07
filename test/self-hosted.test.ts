@@ -1,0 +1,159 @@
+import Ajv2020 from "ajv/dist/2020";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { planFreelane } from "../src/plan";
+import { resolveFreelane } from "../src/resolve";
+import { applySelfHostedCapacity, routeContextFromEvent } from "../src/self-hosted";
+import type { FreelaneConfig, ProviderConfig, RouteContext } from "../src/types";
+
+const privateRepo: RouteContext = { repositoryPrivate: true, forkPullRequest: false };
+const labels = ["self-hosted", "linux", "x64", "freelane-netcup"];
+
+function config(netcup: Partial<ProviderConfig> = {}): FreelaneConfig {
+  return {
+    version: 1,
+    providers: {
+      netcup: { kind: "self_hosted", labels, os: "linux", vcpu: 2, ...netcup },
+      blacksmith: { enabled: true, free_minutes_per_month: 3000 },
+      github: { enabled: true }
+    },
+    jobs: {
+      test: { os: "linux", estimate_minutes: 5, providers: ["netcup", "blacksmith", "github"] },
+      deploy: { os: "linux", estimate_minutes: 5, providers: ["netcup", "github"] }
+    }
+  };
+}
+
+describe("self_hosted routing", () => {
+  it("routes to the pool while a runner is free", () => {
+    const decision = resolveFreelane(config({ free_slots: 1 }), "test", privateRepo);
+
+    expect(decision.provider).toBe("netcup");
+    expect(decision.runner).toEqual(labels);
+    expect(decision.runsOnJson).toBe(JSON.stringify(labels));
+    expect(decision.reason).toBe("selected self-hosted netcup with a free runner");
+  });
+
+  it("falls through the chain when the pool is busy", () => {
+    const decision = resolveFreelane(config({ free_slots: 0 }), "test", privateRepo);
+
+    expect(decision.provider).toBe("blacksmith");
+    expect(decision.reason).toContain("netcup skipped: no free runner");
+  });
+
+  it("lets jobs wait for a busy runner up to max_queue", () => {
+    expect(resolveFreelane(config({ free_slots: 0, max_queue: 1 }), "test", privateRepo).provider).toBe("netcup");
+  });
+
+  it.each<[string, RouteContext, string]>([
+    ["public repositories", { repositoryPrivate: false }, "public repository"],
+    ["fork pull requests", { repositoryPrivate: true, forkPullRequest: true }, "pull request from a fork"]
+  ])("never routes %s to the pool", (_name, context, reason) => {
+    const decision = resolveFreelane(config({ free_slots: 3 }), "test", context);
+
+    expect(decision.provider).toBe("blacksmith");
+    expect(decision.reason).toContain(`netcup skipped: ${reason}`);
+  });
+
+  it("allows public repositories only when opted in", () => {
+    expect(resolveFreelane(config({ free_slots: 1, allow_public: true }), "test", { repositoryPrivate: false }).provider).toBe("netcup");
+  });
+
+  it("skips the pool for Docker jobs and other platforms", () => {
+    const base = config({ free_slots: 1 });
+    base.jobs.docker = { os: "linux", needs_docker: true, providers: ["netcup", "github"] };
+    base.jobs.windows = { os: "windows", providers: ["netcup", "github"] };
+    base.jobs.big = { os: "linux", min_vcpu: 8, providers: ["netcup", "github"] };
+
+    expect(resolveFreelane(base, "docker", privateRepo).reason).toContain("job needs Docker");
+    expect(resolveFreelane(base, "windows", privateRepo).runner).toBe("windows-latest");
+    expect(resolveFreelane(base, "big", privateRepo).reason).toContain("pool has 2 vCPU");
+  });
+
+  it("uses one slot per planned job", () => {
+    const plan = planFreelane(config({ free_slots: 1 }), ["test", "deploy"], privateRepo);
+
+    expect(plan.decisions.map((decision) => decision.provider)).toEqual(["netcup", "github"]);
+  });
+
+  it("falls back to max_concurrency without live state", () => {
+    expect(resolveFreelane(config({ max_concurrency: 0 }), "test", privateRepo).provider).toBe("blacksmith");
+    expect(resolveFreelane(config(), "test", privateRepo).provider).toBe("netcup");
+  });
+});
+
+describe("routeContextFromEvent", () => {
+  it("treats anything but private: true as public", () => {
+    expect(routeContextFromEvent(undefined).repositoryPrivate).toBe(false);
+    expect(routeContextFromEvent({ repository: { private: true } }).repositoryPrivate).toBe(true);
+  });
+
+  it("detects fork pull requests", () => {
+    const event = {
+      repository: { private: true, full_name: "acme/app" },
+      pull_request: { head: { repo: { full_name: "someone/app", fork: true } } }
+    };
+    expect(routeContextFromEvent(event).forkPullRequest).toBe(true);
+    expect(routeContextFromEvent({ ...event, pull_request: { head: { repo: { full_name: "acme/app", fork: false } } } }).forkPullRequest).toBe(false);
+  });
+});
+
+describe("applySelfHostedCapacity", () => {
+  const runs = { workflow_runs: [{ id: 7 }] };
+  const jobs = {
+    jobs: [
+      { status: "queued", labels },
+      { status: "in_progress", labels: ["ubuntu-latest"] }
+    ]
+  };
+
+  function fetchFor(runners: unknown, seen: string[] = []) {
+    return async (url: string) => {
+      seen.push(url);
+      const body = url.includes("/actions/runners") ? runners : url.includes("/runs/7/jobs") ? jobs : url.includes("status=queued") ? runs : { workflow_runs: [] };
+      return { ok: true, status: 200, statusText: "OK", json: async () => body };
+    };
+  }
+
+  it("subtracts queued jobs from idle online runners", async () => {
+    const seen: string[] = [];
+    const runners = {
+      runners: [
+        { status: "online", busy: false, labels: labels.map((name) => ({ name })) },
+        { status: "online", busy: false, labels: labels.map((name) => ({ name: name.toUpperCase() })) },
+        { status: "online", busy: true, labels: labels.map((name) => ({ name })) },
+        { status: "offline", busy: false, labels: labels.map((name) => ({ name })) }
+      ]
+    };
+
+    const next = await applySelfHostedCapacity(config({ scope: "org" }), {
+      repo: "acme/app",
+      token: "t",
+      runnersToken: "r",
+      fetchImpl: fetchFor(runners, seen)
+    });
+
+    expect(next.providers.netcup.free_slots).toBe(1);
+    expect(seen.some((url) => url.includes("/orgs/acme/actions/runners"))).toBe(true);
+  });
+
+  it("uses max_concurrency minus active jobs without a runners token", async () => {
+    const next = await applySelfHostedCapacity(config({ max_concurrency: 2 }), {
+      repo: "acme/app",
+      token: "t",
+      fetchImpl: fetchFor({ runners: [] })
+    });
+
+    expect(next.providers.netcup.free_slots).toBe(1);
+  });
+});
+
+describe("self_hosted schema", () => {
+  const validate = new Ajv2020({ allErrors: true }).compile(JSON.parse(readFileSync("schemas/freelane.schema.json", "utf8")));
+
+  it("requires labels or a runner", () => {
+    const base = { version: 1, jobs: { test: { os: "linux" } } };
+    expect(validate({ ...base, providers: { netcup: { kind: "self_hosted" } } })).toBe(false);
+    expect(validate({ ...base, providers: { netcup: { kind: "self_hosted", labels, max_queue: 1 } } })).toBe(true);
+  });
+});

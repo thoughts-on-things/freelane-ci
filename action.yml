@@ -20,6 +20,9 @@ inputs:
   token:
     description: GitHub token used to learn durations and current repository usage.
     required: false
+  runners_token:
+    description: Token that can list self-hosted runners (GitHub App installation token or PAT). Enables live runner state for self_hosted providers.
+    required: false
   repository:
     description: Repository in owner/name form. Defaults to GITHUB_REPOSITORY.
     required: false

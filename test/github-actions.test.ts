@@ -193,6 +193,19 @@ describe("github actions workflow generation", () => {
     expect(migrated.content).toContain("runs-on: ${{ fromJSON(needs.freelane.outputs.gpu_runs_on) }}");
   });
 
+  it("uses JSON runner outputs when a job can route to a self-hosted pool", () => {
+    const pooled: FreelaneConfig = {
+      version: 1,
+      providers: {
+        pool: { kind: "self_hosted", labels: ["self-hosted", "linux"] },
+        github: { enabled: true }
+      },
+      jobs: { test: { os: "linux", providers: ["pool", "github"] } }
+    };
+
+    expect(generateGitHubActionsWorkflow(pooled)).toContain("runs-on: ${{ fromJSON(needs.freelane.outputs.test_runs_on) }}");
+  });
+
   it("rejects job maps that reference unknown Freelane jobs", () => {
     expect(() =>
       migrateGitHubActionsWorkflowContent(

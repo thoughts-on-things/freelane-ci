@@ -1,0 +1,35 @@
+$schema: ../schemas/freelane.schema.json
+version: 1
+
+providers:
+  # Your own runners first, while one is free.
+  pool:
+    kind: self_hosted
+    labels: [self-hosted, linux, x64, freelane-pool]
+    os: linux
+    arch: x64
+    vcpu: 2
+    scope: org
+    owner: my-org
+    max_concurrency: 1
+    max_queue: 0
+
+  # Then free credits on a hosted provider.
+  blacksmith:
+    enabled: true
+    free_minutes_per_month: 3000
+
+  # GitHub-hosted last.
+  github:
+    enabled: true
+    free_minutes_per_month: 2000
+
+jobs:
+  test-linux:
+    os: linux
+    providers: [pool, blacksmith, github]
+
+  integration:
+    os: linux
+    needs_docker: true
+    providers: [pool, blacksmith, github]

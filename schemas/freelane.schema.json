@@ -134,8 +134,67 @@
           "minLength": 1
         },
         "scope": {
-          "enum": ["user", "org", "enterprise"]
+          "enum": ["user", "org", "enterprise", "repo"]
+        },
+        "kind": {
+          "description": "self_hosted routes to your own runners while one is free.",
+          "const": "self_hosted"
+        },
+        "labels": {
+          "description": "Self-hosted: labels every runner in the pool carries; used as the runs-on array.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "os": {
+          "enum": ["linux", "windows", "macos"]
+        },
+        "arch": {
+          "enum": ["x64", "arm64"]
+        },
+        "vcpu": {
+          "type": "number",
+          "minimum": 1
+        },
+        "max_concurrency": {
+          "description": "Self-hosted: slots assumed without live runner state.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_queue": {
+          "description": "Self-hosted: jobs allowed to wait for a busy runner before falling through.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "allow_public": {
+          "description": "Self-hosted: allow routing from public repositories. Default false.",
+          "type": "boolean"
+        },
+        "free_slots": {
+          "description": "Self-hosted runtime state, normally set by live capacity sync.",
+          "type": "integer"
         }
+      },
+      "if": {
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "const": "self_hosted"
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "required": ["labels"]
+          },
+          {
+            "required": ["runner"]
+          }
+        ]
       }
     },
     "job": {
@@ -167,6 +226,10 @@
         },
         "runner": {
           "$ref": "#/$defs/runner"
+        },
+        "needs_docker": {
+          "description": "Job needs a Docker daemon (services, container, docker run); never routed to self-hosted pools.",
+          "type": "boolean"
         }
       }
     }

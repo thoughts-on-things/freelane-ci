@@ -1,6 +1,7 @@
 import { displayUnit, roundQuota } from "./quota";
 import { resolveFreelane } from "./resolve";
-import type { FreelaneConfig, ProviderConfig, QuotaUnit, RoutingDecision } from "./types";
+import { consumeSelfHostedSlot, isSelfHosted } from "./self-hosted";
+import type { FreelaneConfig, ProviderConfig, QuotaUnit, RouteContext, RoutingDecision } from "./types";
 
 export interface PlanResult {
   decisions: PlanDecision[];
@@ -10,15 +11,17 @@ export interface PlanDecision extends RoutingDecision {
   remaining: number;
 }
 
-export function planFreelane(config: FreelaneConfig, jobIds = Object.keys(config.jobs)): PlanResult {
+export function planFreelane(config: FreelaneConfig, jobIds = Object.keys(config.jobs), context: RouteContext = {}): PlanResult {
   const working = copyConfig(config);
   const decisions = jobIds.map((jobId) => {
-    const decision = resolveFreelane(working, jobId);
+    const decision = resolveFreelane(working, jobId, context);
     const planned = {
       ...decision,
       remaining: remainingAfter(decision.available, decision.quotaBurn)
     };
-    consumeQuota(working.providers[decision.provider], decision.quotaUnit, decision.quotaBurn);
+    const provider = working.providers[decision.provider];
+    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider!);
+    else consumeQuota(provider, decision.quotaUnit, decision.quotaBurn);
     return planned;
   });
 
