@@ -30,7 +30,7 @@ After changing `proto/`, run `npm run generate` in `web/`.
 | `dist/` | Committed build of `src/` that the Action runs; rebuild with `npm run check` |
 | `schemas/` | JSON schema for `.freelane.yml`, the single source for config shape |
 | `cmd/freelaned/` | Autoscaler daemon: config, GitHub App auth, wiring (Go) |
-| `internal/` | Go packages: `autoscaler` (scaling logic, backend interface), `docker` (Docker backend), `fleet` (what the dashboard shows), `dashboard` (HTTP API and files), `api` (generated from `proto/`) |
+| `internal/` | Go packages: `autoscaler` (scaling logic, backend interface), `docker` (Docker backend), `fleet` (what the dashboard shows), `dashboard` (HTTP API and files), `cache` (Actions cache server and stores), `api` (generated from `proto/`) |
 | `proto/` | API contract; `buf` generates Go into `internal/api` and TypeScript into `web/src/gen` |
 | `web/` | Dashboard (React); `web/dist/` is its committed build, embedded in `freelaned` |
 | `docker/` | Runner, JIT broker and daemon images |

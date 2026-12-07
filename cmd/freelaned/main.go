@@ -19,6 +19,7 @@ import (
 
 	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
 	"github.com/thoughts-on-things/freelane-ci/internal/autoscaler"
+	"github.com/thoughts-on-things/freelane-ci/internal/cache"
 	"github.com/thoughts-on-things/freelane-ci/internal/dashboard"
 	"github.com/thoughts-on-things/freelane-ci/internal/docker"
 	"github.com/thoughts-on-things/freelane-ci/internal/fleet"
@@ -65,6 +66,18 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	client.SetSystemInfo(scaleset.SystemInfo{System: "freelane", Subsystem: "freelaned", ScaleSetID: scaleSet.ID})
 
+	var runnerEnv []string
+	var jobs *cache.Jobs
+	var publishJobs func(map[string]string)
+	if cfg.cache.url != "" {
+		if jobs, err = serveCache(ctx, cfg.cache, logger.WithGroup("cache")); err != nil {
+			return err
+		}
+		// The runner image points jobs at the cache when this is set.
+		runnerEnv = []string{"ACTIONS_RESULTS_URL=" + cfg.cache.url}
+		publishJobs = jobs.Set
+	}
+
 	backend := docker.New(docker.UnixClient(cfg.dockerSocket), "http://docker", docker.Config{
 		Image: cfg.image,
 		// Daemons for different orgs or runner groups can share a host and a scale set name.
@@ -72,6 +85,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Network:  cfg.network,
 		NanoCPUs: cfg.nanoCPUs,
 		Memory:   cfg.memory,
+		Env:      runnerEnv,
 	})
 	logger.Info("pulling runner image", "image", cfg.image)
 	if err := backend.Pull(ctx); err != nil {
@@ -105,6 +119,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Name:       cfg.scaleSet,
 		MinRunners: cfg.minRunners,
 		MaxRunners: cfg.maxRunners,
+		Jobs:       publishJobs,
 		Logger:     logger.WithGroup("scaler"),
 	})
 
@@ -118,7 +133,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Settings:   cfg.settings(),
 	}, time.Now)
 
-	stopDashboard, err := serveDashboard(ctx, logger, cfg.dashboardAddr, dashboard.Handler(recorder, web.Dist()))
+	dashboardHandler := dashboard.Handler(recorder, web.Dist())
+	if jobs != nil {
+		dashboardHandler = refuseRunners(jobs, dashboardHandler)
+	}
+	stopDashboard, err := serveDashboard(ctx, logger, cfg.dashboardAddr, dashboardHandler)
 	if err != nil {
 		return err
 	}

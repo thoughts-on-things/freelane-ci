@@ -72,6 +72,44 @@ func TestLoadConfigOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadConfigCacheOnDisk(t *testing.T) {
+	cfg, err := loadConfig(env(map[string]string{"FREELANE_CACHE_URL": "http://freelaned:8080"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := cacheConfig{
+		url:      "http://freelaned:8080/",
+		listen:   ":8080",
+		dir:      "/var/lib/freelane/cache",
+		maxSize:  10 << 30,
+		upstream: defaultResultsURL,
+	}
+	if cfg.cache != want {
+		t.Fatalf("cache = %+v\nwant    %+v", cfg.cache, want)
+	}
+}
+
+func TestLoadConfigCacheInS3(t *testing.T) {
+	cfg, err := loadConfig(env(map[string]string{
+		"FREELANE_CACHE_URL":                  "http://freelaned",
+		"FREELANE_CACHE_MAX_SIZE":             "50g",
+		"FREELANE_CACHE_S3_ENDPOINT":          "https://account.r2.cloudflarestorage.com",
+		"FREELANE_CACHE_S3_BUCKET":            "ci-cache",
+		"FREELANE_CACHE_S3_ACCESS_KEY_ID":     "key",
+		"FREELANE_CACHE_S3_SECRET_ACCESS_KEY": "secret",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cfg.cache
+	if c.listen != ":80" || c.maxSize != 50<<30 {
+		t.Fatalf("cache = %+v", c)
+	}
+	if c.s3.Bucket != "ci-cache" || c.s3.Region != "us-east-1" || c.s3.Prefix != "my-org/freelane-pool/" {
+		t.Fatalf("s3 = %+v, want a per-daemon prefix", c.s3)
+	}
+}
+
 func TestLoadConfigRejects(t *testing.T) {
 	tests := []struct {
 		name string
@@ -92,6 +130,13 @@ func TestLoadConfigRejects(t *testing.T) {
 		{"bad memory", map[string]string{"FREELANE_RUNNER_MEMORY": "3q"}, "FREELANE_RUNNER_MEMORY"},
 		{"dashboard without port", map[string]string{"FREELANE_DASHBOARD_ADDR": "localhost"}, "FREELANE_DASHBOARD_ADDR"},
 		{"tcp docker host", map[string]string{"DOCKER_HOST": "tcp://10.0.0.1:2375"}, "DOCKER_HOST"},
+		{"cache url with a path", map[string]string{"FREELANE_CACHE_URL": "http://freelaned:8080/cache"}, "FREELANE_CACHE_URL"},
+		{"https cache url", map[string]string{"FREELANE_CACHE_URL": "https://freelaned"}, "FREELANE_CACHE_URL"},
+		{"bad cache size", map[string]string{"FREELANE_CACHE_URL": "http://freelaned", "FREELANE_CACHE_MAX_SIZE": "big"}, "FREELANE_CACHE_MAX_SIZE"},
+		{"s3 without cache url", map[string]string{"FREELANE_CACHE_S3_BUCKET": "ci-cache"}, "FREELANE_CACHE_URL"},
+		{"s3 without keys", map[string]string{
+			"FREELANE_CACHE_URL": "http://freelaned", "FREELANE_CACHE_S3_ENDPOINT": "https://s3.example.com", "FREELANE_CACHE_S3_BUCKET": "ci-cache",
+		}, "FREELANE_CACHE_S3_ACCESS_KEY_ID"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -114,7 +159,11 @@ func TestParseBytes(t *testing.T) {
 }
 
 func TestSettingsShowConfigWithoutSecrets(t *testing.T) {
-	cfg, err := loadConfig(env(map[string]string{"FREELANE_MAX_RUNNERS": "4", "FREELANE_RUNNER_CPUS": "1.5", "FREELANE_RUNNER_MEMORY": "3g"}))
+	cfg, err := loadConfig(env(map[string]string{
+		"FREELANE_MAX_RUNNERS": "4", "FREELANE_RUNNER_CPUS": "1.5", "FREELANE_RUNNER_MEMORY": "3g",
+		"FREELANE_CACHE_URL": "http://freelaned:8080", "FREELANE_CACHE_S3_ENDPOINT": "https://s3.example.com",
+		"FREELANE_CACHE_S3_BUCKET": "ci-cache", "FREELANE_CACHE_S3_ACCESS_KEY_ID": "key", "FREELANE_CACHE_S3_SECRET_ACCESS_KEY": "s3-secret",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +184,9 @@ func TestSettingsShowConfigWithoutSecrets(t *testing.T) {
 		"FREELANE_RUNNER_CPUS":     "1.5",
 		"FREELANE_RUNNER_MEMORY":   "3g",
 		"FREELANE_RUNNER_NETWORK":  "",
+		"FREELANE_CACHE_URL":       "http://freelaned:8080",
+		"FREELANE_CACHE_MAX_SIZE":  "10g",
+		"FREELANE_CACHE_S3_BUCKET": "ci-cache",
 	}
 	for name, value := range want {
 		if v, ok := got[name]; !ok || v != value {
@@ -142,8 +194,8 @@ func TestSettingsShowConfigWithoutSecrets(t *testing.T) {
 		}
 	}
 	for name, value := range got {
-		if strings.Contains(name, "APP_KEY") || strings.Contains(value, "PRIVATE KEY") {
-			t.Fatalf("settings leak the App key: %s", name)
+		if strings.Contains(name, "APP_KEY") || strings.Contains(value, "PRIVATE KEY") || value == "s3-secret" {
+			t.Fatalf("settings leak a secret: %s", name)
 		}
 	}
 }

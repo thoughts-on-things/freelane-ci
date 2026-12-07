@@ -4,14 +4,20 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 
 	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
+	"github.com/thoughts-on-things/freelane-ci/internal/cache"
 )
 
-const defaultImage = "ghcr.io/thoughts-on-things/freelane-runner:latest"
+const (
+	defaultImage = "ghcr.io/thoughts-on-things/freelane-runner:latest"
+	// defaultResultsURL is the ACTIONS_RESULTS_URL GitHub gives jobs on github.com.
+	defaultResultsURL = "https://results-receiver.actions.githubusercontent.com/"
+)
 
 // Scale set names become the runs-on label and prefix container names.
 var scaleSetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
@@ -34,6 +40,19 @@ type config struct {
 	dockerSocket  string
 	// dashboardAddr is where the dashboard and its API listen.
 	dashboardAddr string
+	cache         cacheConfig
+}
+
+// cacheConfig is zero when the cache is off.
+type cacheConfig struct {
+	// url is where runners reach the cache, given to them as ACTIONS_RESULTS_URL.
+	url      string
+	listen   string
+	dir      string
+	maxSize  int64
+	upstream string
+	// s3 is used when s3.Bucket is set; otherwise archives stay in dir.
+	s3 cache.S3Config
 }
 
 // loadConfig reads FREELANE_* variables, using the same names as the JIT broker where they overlap.
@@ -113,6 +132,59 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if _, _, err := net.SplitHostPort(cfg.dashboardAddr); err != nil {
 		return config{}, fmt.Errorf("FREELANE_DASHBOARD_ADDR must be host:port such as 127.0.0.1:7878, got %q", cfg.dashboardAddr)
 	}
+	if cfg.cache, err = loadCacheConfig(getenv, cfg.scope()+"/"+cfg.scaleSet+"/"); err != nil {
+		return config{}, err
+	}
+	return cfg, nil
+}
+
+// loadCacheConfig reads FREELANE_CACHE_* variables. The bucket prefix defaults
+// to one per daemon, because the index in it has a single writer.
+func loadCacheConfig(getenv func(string) string, defaultPrefix string) (cacheConfig, error) {
+	s3 := cache.S3Config{
+		Endpoint:  getenv("FREELANE_CACHE_S3_ENDPOINT"),
+		Bucket:    getenv("FREELANE_CACHE_S3_BUCKET"),
+		Region:    or(getenv("FREELANE_CACHE_S3_REGION"), "us-east-1"),
+		Prefix:    or(getenv("FREELANE_CACHE_S3_PREFIX"), defaultPrefix),
+		AccessKey: getenv("FREELANE_CACHE_S3_ACCESS_KEY_ID"),
+		SecretKey: getenv("FREELANE_CACHE_S3_SECRET_ACCESS_KEY"),
+	}
+	raw := getenv("FREELANE_CACHE_URL")
+	if raw == "" {
+		if s3.Bucket != "" || s3.Endpoint != "" {
+			return cacheConfig{}, errors.New("set FREELANE_CACHE_URL to turn the cache on")
+		}
+		return cacheConfig{}, nil
+	}
+
+	target, err := url.Parse(raw)
+	if err != nil || target.Scheme != "http" || target.Host == "" || strings.Trim(target.Path, "/") != "" {
+		return cacheConfig{}, fmt.Errorf("FREELANE_CACHE_URL must be an http:// address runners reach, such as http://freelaned:8080, got %q", raw)
+	}
+	port := or(target.Port(), "80")
+	cfg := cacheConfig{
+		url:      "http://" + target.Host + "/",
+		listen:   ":" + port,
+		dir:      or(getenv("FREELANE_CACHE_DIR"), "/var/lib/freelane/cache"),
+		upstream: or(getenv("FREELANE_CACHE_UPSTREAM"), defaultResultsURL),
+	}
+	if cfg.maxSize, err = parseBytes(or(getenv("FREELANE_CACHE_MAX_SIZE"), "10g")); err != nil {
+		return cacheConfig{}, fmt.Errorf("FREELANE_CACHE_MAX_SIZE: %w", err)
+	}
+	if upstream, err := url.Parse(cfg.upstream); err != nil || upstream.Scheme != "https" || upstream.Host == "" {
+		return cacheConfig{}, fmt.Errorf("FREELANE_CACHE_UPSTREAM must be an https:// URL, got %q", cfg.upstream)
+	}
+
+	if s3.Bucket != "" || s3.Endpoint != "" {
+		if s3.Bucket == "" || s3.Endpoint == "" || s3.AccessKey == "" || s3.SecretKey == "" {
+			return cacheConfig{}, errors.New("an S3 cache needs FREELANE_CACHE_S3_ENDPOINT, FREELANE_CACHE_S3_BUCKET, " +
+				"FREELANE_CACHE_S3_ACCESS_KEY_ID and FREELANE_CACHE_S3_SECRET_ACCESS_KEY")
+		}
+		if endpoint, err := url.Parse(s3.Endpoint); err != nil || (endpoint.Scheme != "https" && endpoint.Scheme != "http") || endpoint.Host == "" {
+			return cacheConfig{}, fmt.Errorf("FREELANE_CACHE_S3_ENDPOINT must be a URL such as https://s3.us-east-1.amazonaws.com, got %q", s3.Endpoint)
+		}
+		cfg.s3 = s3
+	}
 	return cfg, nil
 }
 
@@ -142,6 +214,9 @@ func (c config) settings() []*freelanev1.Setting {
 		{Name: "FREELANE_RUNNER_CPUS", Value: cpus, Help: "cpus per runner"},
 		{Name: "FREELANE_RUNNER_MEMORY", Value: formatBytes(c.memory), Help: "memory per runner"},
 		{Name: "FREELANE_RUNNER_NETWORK", Value: c.network, Help: "docker network"},
+		{Name: "FREELANE_CACHE_URL", Value: strings.TrimSuffix(c.cache.url, "/"), Help: "actions cache, empty when off"},
+		{Name: "FREELANE_CACHE_MAX_SIZE", Value: formatBytes(c.cache.maxSize), Help: "cache size"},
+		{Name: "FREELANE_CACHE_S3_BUCKET", Value: c.cache.s3.Bucket, Help: "cache bucket, empty for disk"},
 	}
 }
 

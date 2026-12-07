@@ -20,7 +20,8 @@ workflows use it only while it has a free runner and fall back to hosted
 providers otherwise.
 
 The pool only makes outbound HTTPS calls to GitHub. It needs no published ports,
-domains or inbound access.
+domains or inbound access. An autoscaled pool can also serve `actions/cache`
+next to the runners ([Actions cache](cache.md)).
 
 ## 1. Create the GitHub App
 
@@ -76,6 +77,7 @@ runs `freelaned` and a BuildKit daemon that the runners share.
 | `FREELANE_RUNNER_MEMORY` | no | Memory cap per runner, for example `3g` |
 | `DOCKER_HOST` | no | Engine socket, default `unix:///var/run/docker.sock` |
 | `FREELANE_DASHBOARD_ADDR` | no | Where the [dashboard](dashboard.md) listens, default `127.0.0.1:7878` (`:7878` in the image) |
+| `FREELANE_CACHE_URL` | no | Serve `actions/cache` to the runners from `freelaned`, at this address. See [Actions cache](cache.md). |
 
 Workflows target a scale set by its name alone, so the provider's `labels` are
 just that name. Mark the provider `autoscaled` and match `max_concurrency` to

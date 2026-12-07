@@ -44,6 +44,7 @@ func fakeEngine(t *testing.T, responses map[string]string) (*Backend, *[]call) {
 		Network:  "runners",
 		NanoCPUs: 2_000_000_000,
 		Memory:   3 << 30,
+		Env:      []string{"ACTIONS_RESULTS_URL=http://freelaned:8080/"},
 	})
 	return backend, &calls
 }
@@ -71,19 +72,20 @@ func TestStartCreatesAutoRemovedLabelledContainer(t *testing.T) {
 			NanoCpus    int64
 			Memory      int64
 			Privileged  bool
+			CapDrop     []string
 		}
 	}
 	if err := json.Unmarshal([]byte(create.body), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Image != "runner:1" || !slices.Equal(body.Env, []string{"FREELANE_JIT_CONFIG=secret"}) {
+	if body.Image != "runner:1" || !slices.Equal(body.Env, []string{"FREELANE_JIT_CONFIG=secret", "ACTIONS_RESULTS_URL=http://freelaned:8080/"}) {
 		t.Fatalf("image/env = %q %q", body.Image, body.Env)
 	}
 	if body.Labels[ownerLabel] != "https://github.com/my-org#7" || body.Labels[runnerIDLabel] != "9" {
 		t.Fatalf("labels = %v", body.Labels)
 	}
 	h := body.HostConfig
-	if !h.AutoRemove || h.NetworkMode != "runners" || h.NanoCpus != 2_000_000_000 || h.Memory != 3<<30 || h.Privileged {
+	if !h.AutoRemove || h.NetworkMode != "runners" || h.NanoCpus != 2_000_000_000 || h.Memory != 3<<30 || h.Privileged || !slices.Equal(h.CapDrop, []string{"NET_RAW"}) {
 		t.Fatalf("host config = %+v", h)
 	}
 }
@@ -151,13 +153,14 @@ func TestRemoveReturnsEngineErrors(t *testing.T) {
 
 func TestListReturnsThisOwnersRunners(t *testing.T) {
 	backend, calls := fakeEngine(t, map[string]string{
-		"GET /containers/json": `200 [{"Names":["/pool-1"],"Labels":{"dev.freelane.runner-id":"9"}}]`,
+		"GET /containers/json": `200 [{"Names":["/pool-1"],"Labels":{"dev.freelane.runner-id":"9"},` +
+			`"NetworkSettings":{"Networks":{"other":{"IPAddress":"10.9.0.4"},"runners":{"IPAddress":"172.20.0.3"}}}}]`,
 	})
 	runners, err := backend.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []autoscaler.Runner{{Name: "pool-1", ID: 9}}; !slices.Equal(runners, want) {
+	if want := []autoscaler.Runner{{Name: "pool-1", ID: 9, Addr: "172.20.0.3"}}; !slices.Equal(runners, want) {
 		t.Fatalf("runners = %+v, want %+v", runners, want)
 	}
 	if q := (*calls)[0].query; !strings.Contains(q, url.QueryEscape("dev.freelane.owner=https://github.com/my-org#7")) {
