@@ -1,3 +1,4 @@
+export { appJwt, brokerEnv, customLabels, JitBroker, startBroker, type BrokerOptions } from "./broker";
 export { doctorConfig, formatDoctor } from "./doctor";
 export { findConfigPath, loadConfig } from "./config";
 export { CONFIG_SCHEMA_URL } from "./constants";

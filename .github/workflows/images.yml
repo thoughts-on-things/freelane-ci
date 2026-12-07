@@ -1,0 +1,57 @@
+name: images
+
+on:
+  pull_request:
+    paths:
+      - docker/**
+      - dist/**
+      - package-lock.json
+      - .github/workflows/images.yml
+  push:
+    branches:
+      - main
+    paths:
+      - docker/**
+      - dist/**
+      - package-lock.json
+      - .github/workflows/images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [runner, broker]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/login-action@v4
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/freelane-${{ matrix.image }}
+        run: |
+          echo "tags=${IMAGE}:sha-${GITHUB_SHA::7},${IMAGE}:latest" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
