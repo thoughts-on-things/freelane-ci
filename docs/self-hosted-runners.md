@@ -22,13 +22,14 @@ The runner gets its one-use config in one of two ways:
   `FREELANE_ORG` (or `FREELANE_REPO`) and `FREELANE_LABELS`. The entrypoint
   signs an App JWT, asks GitHub for a JIT config, then unsets the key and
   `exec`s the runner. The key is gone from the process before the job starts,
-  so sudo inside the job can't recover it. Use this where containers can't
-  reach each other, for example platforms that give every app its own Docker
-  network, such as Levelrail.
+  so sudo inside the job can't recover it. Use this when runners can't reach a
+  broker, for example runners deployed as their own app on a platform that
+  gives every app a separate network.
 - **Broker:** run `freelane-broker` next to the runners and give them only
   `FREELANE_BROKER_URL` and `FREELANE_BROKER_TOKEN`. The key never enters a
   runner container at all. This suits Compose and other hosts where services
-  share a network.
+  share a network, including a multi-service app on a self-hosted PaaS such as
+  Levelrail.
 
 Either way, the worst a job can do is register more runners for the same pool.
 

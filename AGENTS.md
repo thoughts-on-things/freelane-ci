@@ -23,6 +23,9 @@ rules apply to every change, by a person or an agent.
   to self-hosted capacity. Treat every GitHub payload as untrusted input.
 - **Few dependencies.** Prefer the standard library. Add a dependency only when it
   removes real complexity, and say why in the PR.
+- **Built for every self-hoster.** Nothing in the repository belongs to one
+  person's setup. Org names, hosts, domains, labels and secrets come from config
+  or `.env`; examples use neutral values (`my-org`, `homelab`, `example.com`).
 
 ## Test-driven development
 
@@ -60,6 +63,13 @@ reproduces it. Don't skip, loosen or delete a test to get green.
 - Wrap errors with `fmt.Errorf("doing x: %w", err)`. Pass `context.Context`
   first. No global state, no `init()` side effects.
 - Table-driven tests with the standard `testing` package.
+
+## Skills
+
+`.claude/skills/` holds step-by-step guides for recurring tasks. Use the one that
+fits before starting: `ship-pr` before every PR, `write-adr` for design
+decisions, `add-provider` for hosted provider changes. A PR that introduces a
+new repeatable pattern adds the skill for extending it.
 
 ## Pull requests
 
