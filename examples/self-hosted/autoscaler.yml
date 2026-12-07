@@ -1,5 +1,6 @@
 # Autoscaled ephemeral runners on one Docker host: one fresh container per job, none while idle.
-# Outbound HTTPS only, no published ports. Workflows target `runs-on: freelane-pool`.
+# Outbound HTTPS only. Workflows target `runs-on: freelane-pool`.
+# The dashboard is published on this host only: http://127.0.0.1:7878
 # Secrets come from .env (never commit it): FREELANE_APP_ID, FREELANE_APP_KEY.
 # Pin image versions in production instead of :latest / :rootless.
 name: freelane-autoscaler
@@ -17,6 +18,8 @@ services:
       FREELANE_RUNNER_NETWORK: freelane-runners
       FREELANE_RUNNER_CPUS: 2
       FREELANE_RUNNER_MEMORY: 3g
+    ports:
+      - 127.0.0.1:7878:7878
     # The daemon starts runner containers, so it controls this host's Docker.
     # Runners never get the socket or the App key.
     volumes:

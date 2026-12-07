@@ -75,6 +75,7 @@ runs `freelaned` and a BuildKit daemon that the runners share.
 | `FREELANE_RUNNER_CPUS` | no | CPU cap per runner, for example `2` |
 | `FREELANE_RUNNER_MEMORY` | no | Memory cap per runner, for example `3g` |
 | `DOCKER_HOST` | no | Engine socket, default `unix:///var/run/docker.sock` |
+| `FREELANE_DASHBOARD_ADDR` | no | Where the [dashboard](dashboard.md) listens, default `127.0.0.1:7878` (`:7878` in the image) |
 
 Workflows target a scale set by its name alone, so the provider's `labels` are
 just that name. Mark the provider `autoscaled` and match `max_concurrency` to
@@ -96,6 +97,8 @@ providers:
 With `runners_token`, the router counts free slots as `max_concurrency` minus
 the pool's busy runners across every repository, minus this repository's
 queued jobs for it.
+
+`freelaned` also serves a [dashboard](dashboard.md) for the pool.
 
 When `freelaned` stops, it keeps the scale set so queued jobs keep waiting for
 it, and lets running runners finish their jobs. On the next start it adopts the

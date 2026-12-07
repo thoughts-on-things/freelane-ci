@@ -14,7 +14,12 @@ git clone https://github.com/<you>/freelane-ci && cd freelane-ci
 npm ci
 npm run check                       # TypeScript: typecheck, tests, build
 go test ./... && golangci-lint run  # Go
+cd web && npm ci && npm run check   # Dashboard: lint, tests, build
+npx playwright install chromium && npm run e2e  # Dashboard in a browser
 ```
+
+Run the dashboard against a local `freelaned` with `npm run dev` in `web/`.
+After changing `proto/`, run `npm run generate` in `web/`.
 
 ## Layout
 
@@ -25,13 +30,12 @@ go test ./... && golangci-lint run  # Go
 | `dist/` | Committed build of `src/` that the Action runs; rebuild with `npm run check` |
 | `schemas/` | JSON schema for `.freelane.yml`, the single source for config shape |
 | `cmd/freelaned/` | Autoscaler daemon: config, GitHub App auth, wiring (Go) |
-| `internal/` | Go packages: `autoscaler` (scaling logic, backend interface), `docker` (Docker backend) |
+| `internal/` | Go packages: `autoscaler` (scaling logic, backend interface), `docker` (Docker backend), `fleet` (what the dashboard shows), `dashboard` (HTTP API and files), `api` (generated from `proto/`) |
+| `proto/` | API contract; `buf` generates Go into `internal/api` and TypeScript into `web/src/gen` |
+| `web/` | Dashboard (React); `web/dist/` is its committed build, embedded in `freelaned` |
 | `docker/` | Runner, JIT broker and daemon images |
 | `docs/` | User docs; `docs/adr/` holds architecture decisions |
 | `examples/` | Config, workflow and Compose examples |
-
-The dashboard (`web/`) and API contract (`proto/`) arrive as described in
-[ADR 0001](docs/adr/0001-tech-stack.md).
 
 ## Workflow
 

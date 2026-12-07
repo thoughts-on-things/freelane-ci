@@ -293,3 +293,13 @@ func TestScaleReturnsJITErrors(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestRunnersListsTrackedRunnersByName(t *testing.T) {
+	scaler, _, _ := newTestScaler(0, 5)
+	if err := scaler.Scale(t.Context(), stats(2)); err != nil {
+		t.Fatal(err)
+	}
+	if got := scaler.Runners(); !slices.Equal(got, []string{"pool-1", "pool-2"}) {
+		t.Fatalf("Runners() = %v, want [pool-1 pool-2]", got)
+	}
+}

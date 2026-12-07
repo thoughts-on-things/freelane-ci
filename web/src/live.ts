@@ -1,0 +1,18 @@
+import { createContext, useContext } from "react";
+import type { Fleet } from "./gen/freelane/v1/fleet_pb";
+
+export interface Live {
+  fleet: Fleet;
+  // The daemon's time now, in milliseconds, ticking every second.
+  now: number;
+  openPalette: () => void;
+}
+
+export const LiveContext = createContext<Live | undefined>(undefined);
+
+// useLive is for pages, which only render once the first fleet has arrived.
+export function useLive(): Live {
+  const live = useContext(LiveContext);
+  if (!live) throw new Error("useLive outside a loaded app");
+  return live;
+}

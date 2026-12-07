@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/actions/scaleset"
@@ -89,6 +91,12 @@ func (s *Scaler) Scale(ctx context.Context, msg *scaleset.RunnerScaleSetMessage)
 		return err
 	}
 	return s.converge(ctx)
+}
+
+// Runners returns the names of the runners the scaler tracks, sorted. Like
+// Scale, it must not be called concurrently with Scale.
+func (s *Scaler) Runners() []string {
+	return slices.Sorted(maps.Keys(s.runners))
 }
 
 func (s *Scaler) handle(ctx context.Context, msg *scaleset.RunnerScaleSetMessage) error {

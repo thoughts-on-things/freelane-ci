@@ -1,0 +1,39 @@
+import type { ReactNode } from "react";
+import type { Verdict as VerdictValue } from "../fleet/derive";
+import { Keybar } from "./Keybar";
+import { type Key, useKeys } from "./keys";
+import { Verdict } from "./Verdict";
+
+// Keys every page has, bound once by the app.
+export const globalKeys = [
+  { keys: ["j", "k"], label: "move" },
+  { keys: ["Enter"], label: "open" },
+  { keys: ["mod+k"], label: "command" },
+];
+
+// Page is the anatomy every screen shares: a verdict, panels of rows, and the keys.
+export function Page({
+  verdict,
+  actions,
+  keys = [],
+  children,
+}: {
+  verdict: VerdictValue;
+  actions?: ReactNode;
+  keys?: Key[];
+  children?: ReactNode;
+}) {
+  useKeys(keys);
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-4 px-1 pt-2">
+        <div className="min-w-[min(320px,100%)] flex-1">
+          <Verdict verdict={verdict} />
+        </div>
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </div>
+      {children}
+      <Keybar keys={[...keys, ...globalKeys]} />
+    </>
+  );
+}
