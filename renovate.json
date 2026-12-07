@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["local>thoughts-on-things/apps//renovate/shared"],
+  "packageRules": [
+    {
+      "description": "CI routes through this action at main on purpose (dogfooding), so never pin it.",
+      "matchPackageNames": ["thoughts-on-things/freelane-ci"],
+      "enabled": false
+    }
+  ]
+}
