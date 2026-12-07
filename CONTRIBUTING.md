@@ -25,7 +25,6 @@ npm run check   # typecheck, tests, build
 | `docker/` | Ephemeral runner and JIT broker images |
 | `docs/` | User docs; `docs/adr/` holds architecture decisions |
 | `examples/` | Config, workflow and Compose examples |
-| `.claude/skills/` | Step-by-step guides for recurring tasks, used by agents and handy for people |
 
 The Go control plane (`cmd/`, `internal/`), dashboard (`web/`) and API contract
 (`proto/`) arrive as described in [ADR 0001](docs/adr/0001-tech-stack.md).
@@ -36,26 +35,35 @@ The Go control plane (`cmd/`, `internal/`), dashboard (`web/`) and API contract
    agreed before code.
 2. Write the failing test, make it pass, refactor.
 3. Run the checks for what you touched.
-4. Go through [`ship-pr`](.claude/skills/ship-pr/SKILL.md) before opening the
-   PR. Every PR should be ready to merge as opened.
+4. Review your own diff against the PR rules in `AGENTS.md`. Every PR should be
+   ready to merge as opened.
 
 ## Try it on your own pool
 
-Point a fork at your own runners to test end to end:
+Freelane never routes public repositories to self-hosted runners, so test end
+to end from a private repository you own:
 
 1. Create a GitHub App and run the pool from
    [`examples/self-hosted/compose.yml`](examples/self-hosted/compose.yml)
    ([guide](docs/self-hosted-runners.md)).
-2. Add a `self_hosted` provider to your fork's `.freelane.yml` with the same
-   labels.
-3. Push a branch and watch the route in the `runner` job.
+2. Add a `self_hosted` provider with the pool's labels to that repository's
+   `.freelane.yml`.
+3. Point its workflow at your branch (`uses: <you>/freelane-ci@<branch>`) and
+   check the route the Action reports.
 
-Keep anything specific to your setup (org names, hosts, labels, secrets) in
-your fork or `.env`, never in a PR.
+Keep anything specific to your setup (org names, hosts, labels, secrets) out of
+PRs.
 
-## Skills
+## Adding a hosted provider
 
-Skills in `.claude/skills/` cover recurring tasks: `ship-pr`, `write-adr`,
-`add-provider`. When a PR introduces a new repeatable pattern, such as a runner
-backend interface or a dashboard component, it adds the skill for extending it
-in the same PR.
+Collect labels, sizes, prices and free allowances from the provider's docs, with
+a link for each. Write tests first, then update:
+
+- `src/providers.ts`: runner factory, base prices, quota burn
+- `src/provider-list.ts`: row for `freelane providers list`
+- `src/github-usage.ts`: `inferProvider` pattern for usage history
+- `docs/providers.md`: labels, pricing and source links
+
+Return `undefined` for an unsupported OS or arch rather than guessing a label.
+Self-hosted capacity is a `kind: self_hosted` provider in config, not a new
+built-in provider.
