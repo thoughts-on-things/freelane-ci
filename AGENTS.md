@@ -23,6 +23,9 @@ rules apply to every change, by a person or an agent.
   to self-hosted capacity. Treat every GitHub payload as untrusted input.
 - **Few dependencies.** Prefer the standard library. Add a dependency only when it
   removes real complexity, and say why in the PR.
+- **Built for every self-hoster.** Nothing in the repository belongs to one
+  person's setup. Org names, hosts, domains, labels and secrets come from config
+  or `.env`; examples use neutral values (`my-org`, `homelab`, `example.com`).
 
 ## Test-driven development
 
@@ -61,12 +64,21 @@ reproduces it. Don't skip, loosen or delete a test to get green.
   first. No global state, no `init()` side effects.
 - Table-driven tests with the standard `testing` package.
 
+## Decisions
+
+Record a choice that is costly to reverse (technology, protocol, data model) as
+an ADR in `docs/adr/NNNN-title.md`: context, options compared in a table,
+decision, why, costs. Link sources. Open it as `proposed`; once accepted, change
+it only by writing a new ADR that supersedes it.
+
 ## Pull requests
 
 The repository is public, so a PR is a finished change, not a draft of one.
 
 - Open it only when it is correct, tested, documented and passes every check
-  locally. Review your own diff first and remove noise.
+  locally.
+- Review the full diff as a stranger would: cut what isn't needed, merge
+  duplicated facts, and remove any personal or machine-specific detail.
 - One focused change per PR. Unrelated cleanups go in their own PR.
 - Conventional Commit titles (`feat:`, `fix:`, `docs:`, ...); release-please
   builds the changelog from them. Use `!` for breaking changes.
