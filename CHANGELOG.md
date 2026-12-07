@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.5.0...v0.6.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** update to latest toolchain and provider pricing ([#25](https://github.com/thoughts-on-things/freelane-ci/issues/25))
+
+### Features
+
+* add ephemeral runner image and JIT broker for self-hosted pools ([#36](https://github.com/thoughts-on-things/freelane-ci/issues/36)) ([869b742](https://github.com/thoughts-on-things/freelane-ci/commit/869b742bc7c9d675db987d3d6f5e7748ae0260ae))
+* route to self-hosted runners while they have capacity ([#35](https://github.com/thoughts-on-things/freelane-ci/issues/35)) ([dede469](https://github.com/thoughts-on-things/freelane-ci/commit/dede4692eed7b0d66827c1058bc5946b4cc529cc))
+
+
+### Build System
+
+* **deps:** update to latest toolchain and provider pricing ([#25](https://github.com/thoughts-on-things/freelane-ci/issues/25)) ([5513b7d](https://github.com/thoughts-on-things/freelane-ci/commit/5513b7d5fb6f9c49a00291dacbdf974f6d3eff74))
+
 ## [0.5.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.4.0...v0.5.0) (2026-07-13)
 
 
