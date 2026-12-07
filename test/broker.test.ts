@@ -31,7 +31,7 @@ function broker(calls: Call[], now = Date.parse("2026-12-07T04:00:00Z")) {
     privateKey: pem,
     org: "acme",
     labels: ["self-hosted", "Linux", "x64", "freelane-pool"],
-    namePrefix: "netcup",
+    namePrefix: "homelab",
     fetchImpl: fakeGitHub(calls),
     now: () => now
   });
@@ -54,7 +54,7 @@ describe("JitBroker", () => {
     const config = await broker(calls).jitConfig();
 
     expect(config.encodedJitConfig).toBe("ENCODED");
-    expect(config.name).toMatch(/^netcup-[0-9a-f]{8}$/);
+    expect(config.name).toMatch(/^homelab-[0-9a-f]{8}$/);
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
       "GET https://api.github.com/orgs/acme/installation",
       "POST https://api.github.com/app/installations/42/access_tokens",

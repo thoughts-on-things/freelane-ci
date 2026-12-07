@@ -1,6 +1,12 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>thoughts-on-things/apps//renovate/shared"],
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests",
+    "group:allNonMajor",
+    "schedule:weekly"
+  ],
   "packageRules": [
     {
       "description": "CI routes through this action at main on purpose (dogfooding), so never pin it.",
