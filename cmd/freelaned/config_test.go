@@ -34,6 +34,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 		maxRunners:    1,
 		image:         defaultImage,
 		dockerSocket:  "/var/run/docker.sock",
+		dashboardAddr: "127.0.0.1:7878",
 	}
 	if cfg != want {
 		t.Fatalf("config = %+v\nwant     %+v", cfg, want)
@@ -52,6 +53,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		"FREELANE_RUNNER_CPUS":     "1.5",
 		"FREELANE_RUNNER_MEMORY":   "3g",
 		"DOCKER_HOST":              "unix:///run/docker.sock",
+		"FREELANE_DASHBOARD_ADDR":  ":8080",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +67,8 @@ func TestLoadConfigOverrides(t *testing.T) {
 	if cfg.image != "runner:2" || cfg.network != "runners" || cfg.nanoCPUs != 1_500_000_000 || cfg.memory != 3<<30 {
 		t.Fatalf("runner = %q %q %d %d", cfg.image, cfg.network, cfg.nanoCPUs, cfg.memory)
 	}
-	if cfg.dockerSocket != "/run/docker.sock" {
-		t.Fatalf("socket = %q", cfg.dockerSocket)
+	if cfg.dockerSocket != "/run/docker.sock" || cfg.dashboardAddr != ":8080" {
+		t.Fatalf("socket = %q, dashboard = %q", cfg.dockerSocket, cfg.dashboardAddr)
 	}
 }
 
@@ -88,6 +90,7 @@ func TestLoadConfigRejects(t *testing.T) {
 		{"not a number", map[string]string{"FREELANE_MAX_RUNNERS": "lots"}, "FREELANE_MAX_RUNNERS"},
 		{"bad cpus", map[string]string{"FREELANE_RUNNER_CPUS": "-1"}, "FREELANE_RUNNER_CPUS"},
 		{"bad memory", map[string]string{"FREELANE_RUNNER_MEMORY": "3q"}, "FREELANE_RUNNER_MEMORY"},
+		{"dashboard without port", map[string]string{"FREELANE_DASHBOARD_ADDR": "localhost"}, "FREELANE_DASHBOARD_ADDR"},
 		{"tcp docker host", map[string]string{"DOCKER_HOST": "tcp://10.0.0.1:2375"}, "DOCKER_HOST"},
 	}
 	for _, tt := range tests {
@@ -106,6 +109,50 @@ func TestParseBytes(t *testing.T) {
 		got, err := parseBytes(in)
 		if err != nil || got != want {
 			t.Fatalf("parseBytes(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+}
+
+func TestSettingsShowConfigWithoutSecrets(t *testing.T) {
+	cfg, err := loadConfig(env(map[string]string{"FREELANE_MAX_RUNNERS": "4", "FREELANE_RUNNER_CPUS": "1.5", "FREELANE_RUNNER_MEMORY": "3g"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range cfg.settings() {
+		if s.GetHelp() == "" {
+			t.Fatalf("%s has no help", s.GetName())
+		}
+		got[s.GetName()] = s.GetValue()
+	}
+	want := map[string]string{
+		"FREELANE_ORG":             "my-org",
+		"FREELANE_SCALE_SET":       "freelane-pool",
+		"FREELANE_MIN_RUNNERS":     "0",
+		"FREELANE_MAX_RUNNERS":     "4",
+		"FREELANE_RUNNER_GROUP_ID": "1",
+		"FREELANE_RUNNER_IMAGE":    defaultImage,
+		"FREELANE_RUNNER_CPUS":     "1.5",
+		"FREELANE_RUNNER_MEMORY":   "3g",
+		"FREELANE_RUNNER_NETWORK":  "",
+	}
+	for name, value := range want {
+		if v, ok := got[name]; !ok || v != value {
+			t.Fatalf("%s = %q (present %v), want %q", name, v, ok, value)
+		}
+	}
+	for name, value := range got {
+		if strings.Contains(name, "APP_KEY") || strings.Contains(value, "PRIVATE KEY") {
+			t.Fatalf("settings leak the App key: %s", name)
+		}
+	}
+}
+
+func TestFormatBytes(t *testing.T) {
+	tests := map[int64]string{0: "", 512: "512", 64 << 10: "64k", 512 << 20: "512m", 3 << 30: "3g", 1536 << 20: "1536m"}
+	for in, want := range tests {
+		if got := formatBytes(in); got != want {
+			t.Fatalf("formatBytes(%d) = %q, want %q", in, got, want)
 		}
 	}
 }

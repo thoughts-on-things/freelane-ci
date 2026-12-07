@@ -40,6 +40,13 @@ socket, so run it only on a host you trust with both. The runner containers it
 starts are unprivileged and get neither: each receives a single-use JIT config,
 which the entrypoint removes from the environment before the job starts.
 
+Its [dashboard](dashboard.md) is read-only and never shows the App key, but it
+has no login and lists repository and job names. It listens on loopback by
+default; reach it from elsewhere only through a proxy or VPN that authenticates
+you. It sends a strict Content Security Policy, and only links to GitHub runs
+whose repository and run ID it can validate, since job fields come from GitHub
+payloads.
+
 ## Non-Goals
 
 Freelane does not create provider accounts, bypass quotas, or hide usage from CI

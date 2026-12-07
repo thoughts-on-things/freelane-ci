@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+package freelane.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1";
+
+// FleetService is what freelaned reports about its runner pool.
+service FleetService {
+  // Watch sends the whole fleet now and again after every change.
+  rpc Watch(WatchRequest) returns (stream WatchResponse) {}
+}
+
+message WatchRequest {}
+
+message WatchResponse {
+  Fleet fleet = 1;
+}
+
+// Fleet is everything freelaned knows since it started. It keeps no history
+// across restarts.
+message Fleet {
+  Pool pool = 1;
+  repeated Runner runners = 2;
+  // Waiting and running jobs, then the most recent finished ones, newest first.
+  repeated Job jobs = 3;
+  repeated Problem problems = 4;
+  // Most runners busy in each of the last 60 minutes, oldest first. Minutes
+  // before the daemon started are left out.
+  repeated int32 busy_per_minute = 5;
+  // Jobs GitHub has assigned to the pool that no runner has picked up yet.
+  int32 waiting = 6;
+  google.protobuf.Timestamp started_at = 7;
+  // The daemon's clock when it sent this, so clients can correct for skew.
+  google.protobuf.Timestamp now = 8;
+}
+
+// Pool is the runner scale set and how its runners are made.
+message Pool {
+  string name = 1;
+  int64 scale_set_id = 2;
+  // The org login or owner/name the scale set is registered to.
+  string scope = 3;
+  int32 min_runners = 4;
+  int32 max_runners = 5;
+  string backend = 6;
+  // How the pool is configured, in the variables that set it.
+  repeated Setting settings = 7;
+}
+
+message Setting {
+  string name = 1;
+  string value = 2;
+  string help = 3;
+}
+
+message Runner {
+  string name = 1;
+  bool busy = 2;
+  // When freelaned first saw the runner.
+  google.protobuf.Timestamp since = 3;
+  // The job it is running, when busy.
+  int64 job_id = 4;
+}
+
+message Job {
+  // GitHub's runner request ID, stable across the job's lifecycle.
+  int64 id = 1;
+  // owner/name
+  string repository = 2;
+  // Workflow file name, such as ci.yml.
+  string workflow = 3;
+  string name = 4;
+  int64 run_id = 5;
+  string event = 6;
+  string runner = 7;
+  google.protobuf.Timestamp queued_at = 8;
+  // When GitHub handed the job to this pool.
+  google.protobuf.Timestamp assigned_at = 9;
+  // When a runner picked it up.
+  google.protobuf.Timestamp started_at = 10;
+  google.protobuf.Timestamp finished_at = 11;
+  // GitHub's result once finished, such as succeeded, failed or canceled.
+  string result = 12;
+}
+
+message Problem {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // Jobs wait because every runner the pool may start is busy.
+    KIND_AT_CAPACITY = 1;
+    // A job waits for a runner although the pool has room.
+    KIND_SLOW_START = 2;
+  }
+  Kind kind = 1;
+  string title = 2;
+  string detail = 3;
+  google.protobuf.Timestamp since = 4;
+  // The job it is about, when there is one.
+  int64 job_id = 5;
+}

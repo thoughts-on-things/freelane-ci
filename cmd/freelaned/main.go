@@ -1,5 +1,5 @@
-// Command freelaned registers a GitHub runner scale set and runs one ephemeral
-// runner per assigned job on the local Docker engine.
+// Command freelaned registers a GitHub runner scale set, runs one ephemeral
+// runner per assigned job on the local Docker engine, and serves a dashboard.
 package main
 
 import (
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,8 +17,12 @@ import (
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
 
+	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
 	"github.com/thoughts-on-things/freelane-ci/internal/autoscaler"
+	"github.com/thoughts-on-things/freelane-ci/internal/dashboard"
 	"github.com/thoughts-on-things/freelane-ci/internal/docker"
+	"github.com/thoughts-on-things/freelane-ci/internal/fleet"
+	"github.com/thoughts-on-things/freelane-ci/web"
 )
 
 const githubAPI = "https://api.github.com"
@@ -103,12 +108,55 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Logger:     logger.WithGroup("scaler"),
 	})
 
+	recorder := fleet.New(scaler, &freelanev1.Pool{
+		Name:       cfg.scaleSet,
+		ScaleSetId: int64(scaleSet.ID),
+		Scope:      cfg.scope(),
+		MinRunners: int32(cfg.minRunners),
+		MaxRunners: int32(cfg.maxRunners),
+		Backend:    "docker",
+		Settings:   cfg.settings(),
+	}, time.Now)
+
+	stopDashboard, err := serveDashboard(ctx, logger, cfg.dashboardAddr, dashboard.Handler(recorder, web.Dist()))
+	if err != nil {
+		return err
+	}
+	defer stopDashboard()
+
 	logger.Info("listening for jobs", "scale_set", cfg.scaleSet, "id", scaleSet.ID, "max_runners", cfg.maxRunners)
 	// Runners are left running on shutdown: they finish their jobs, and the next start adopts idle ones.
-	if err := poller.Run(ctx, scaler); err != nil && !errors.Is(err, context.Canceled) {
+	if err := poller.Run(ctx, recorder); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return nil
+}
+
+// serveDashboard listens on addr before returning, so a taken port fails the
+// start. Open streams end when ctx does.
+func serveDashboard(ctx context.Context, logger *slog.Logger, addr string, handler http.Handler) (stop func(), err error) {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("listening for the dashboard on %s: %w", addr, err)
+	}
+	server := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	go func() {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("dashboard stopped", "error", err)
+		}
+	}()
+	logger.Info("dashboard listening", "url", "http://"+listener.Addr().String())
+	return func() {
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			logger.Warn("stopping dashboard", "error", err)
+		}
+	}, nil
 }
 
 // ensureScaleSet reuses the scale set across restarts so queued jobs keep their target.

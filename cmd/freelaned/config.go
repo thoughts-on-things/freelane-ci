@@ -3,9 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net"
 	"regexp"
 	"strconv"
 	"strings"
+
+	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
 )
 
 const defaultImage = "ghcr.io/thoughts-on-things/freelane-runner:latest"
@@ -29,6 +32,8 @@ type config struct {
 	nanoCPUs      int64
 	memory        int64
 	dockerSocket  string
+	// dashboardAddr is where the dashboard and its API listen.
+	dashboardAddr string
 }
 
 // loadConfig reads FREELANE_* variables, using the same names as the JIT broker where they overlap.
@@ -40,6 +45,8 @@ func loadConfig(getenv func(string) string) (config, error) {
 		scaleSet: getenv("FREELANE_SCALE_SET"),
 		image:    or(getenv("FREELANE_RUNNER_IMAGE"), defaultImage),
 		network:  getenv("FREELANE_RUNNER_NETWORK"),
+		// Local only by default: the dashboard has no login of its own.
+		dashboardAddr: or(getenv("FREELANE_DASHBOARD_ADDR"), "127.0.0.1:7878"),
 	}
 	if cfg.appID == "" || cfg.appKey == "" {
 		return config{}, errors.New("set FREELANE_APP_ID and FREELANE_APP_KEY")
@@ -102,7 +109,40 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return config{}, fmt.Errorf("DOCKER_HOST must be a unix:// socket, got %q", host)
 	}
 	cfg.dockerSocket = socket
+
+	if _, _, err := net.SplitHostPort(cfg.dashboardAddr); err != nil {
+		return config{}, fmt.Errorf("FREELANE_DASHBOARD_ADDR must be host:port such as 127.0.0.1:7878, got %q", cfg.dashboardAddr)
+	}
 	return cfg, nil
+}
+
+// scope is the org login or owner/name the scale set is registered to.
+func (c config) scope() string {
+	return strings.TrimPrefix(c.registration, "https://github.com/")
+}
+
+// settings describes the pool in the variables that configure it. The App ID
+// and key stay out.
+func (c config) settings() []*freelanev1.Setting {
+	scope, scopeName := c.scope(), "FREELANE_ORG"
+	if strings.Contains(scope, "/") {
+		scopeName = "FREELANE_REPO"
+	}
+	cpus := ""
+	if c.nanoCPUs > 0 {
+		cpus = strconv.FormatFloat(float64(c.nanoCPUs)/1e9, 'f', -1, 64)
+	}
+	return []*freelanev1.Setting{
+		{Name: scopeName, Value: scope, Help: "registered to"},
+		{Name: "FREELANE_SCALE_SET", Value: c.scaleSet, Help: "scale set and runs-on label"},
+		{Name: "FREELANE_MIN_RUNNERS", Value: strconv.Itoa(c.minRunners), Help: "kept warm"},
+		{Name: "FREELANE_MAX_RUNNERS", Value: strconv.Itoa(c.maxRunners), Help: "most at once"},
+		{Name: "FREELANE_RUNNER_GROUP_ID", Value: strconv.Itoa(c.runnerGroupID), Help: "runner group"},
+		{Name: "FREELANE_RUNNER_IMAGE", Value: c.image, Help: "image"},
+		{Name: "FREELANE_RUNNER_CPUS", Value: cpus, Help: "cpus per runner"},
+		{Name: "FREELANE_RUNNER_MEMORY", Value: formatBytes(c.memory), Help: "memory per runner"},
+		{Name: "FREELANE_RUNNER_NETWORK", Value: c.network, Help: "docker network"},
+	}
 }
 
 func intVar(getenv func(string) string, key string, fallback int) (int, error) {
@@ -131,6 +171,22 @@ func parseBytes(raw string) (int64, error) {
 		return 0, fmt.Errorf("want a size such as 512m or 3g, got %q", raw)
 	}
 	return value * unit, nil
+}
+
+// formatBytes writes sizes the way parseBytes reads them, in the largest exact unit.
+func formatBytes(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	for _, u := range []struct {
+		suffix string
+		size   int64
+	}{{"g", 1 << 30}, {"m", 1 << 20}, {"k", 1 << 10}} {
+		if n%u.size == 0 {
+			return strconv.FormatInt(n/u.size, 10) + u.suffix
+		}
+	}
+	return strconv.FormatInt(n, 10)
 }
 
 func or(value, fallback string) string {
