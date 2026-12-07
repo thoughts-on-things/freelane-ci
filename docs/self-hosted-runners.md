@@ -14,15 +14,23 @@ providers otherwise.
 The pool only makes outbound HTTPS calls to GitHub. It needs no published ports,
 domains or inbound access.
 
-## Why a broker
+## Getting a JIT config
 
-Jobs run inside the runner container, and the official image gives the job user
-passwordless sudo. A key in that container is a key every job can read. The
-broker keeps the App key in its own container. Runners get a one-use JIT config
-and a broker token, and the entrypoint unsets the token before the job starts.
+The runner gets its one-use config in one of two ways:
 
-The worst a job can do is ask the broker for more registrations for the same
-pool.
+- **Direct:** give the runner `FREELANE_APP_ID`, `FREELANE_APP_KEY`,
+  `FREELANE_ORG` (or `FREELANE_REPO`) and `FREELANE_LABELS`. The entrypoint
+  signs an App JWT, asks GitHub for a JIT config, then unsets the key and
+  `exec`s the runner. The key is gone from the process before the job starts,
+  so sudo inside the job can't recover it. Use this where containers can't
+  reach each other, for example platforms that give every app its own Docker
+  network, such as Levelrail.
+- **Broker:** run `freelane-broker` next to the runners and give them only
+  `FREELANE_BROKER_URL` and `FREELANE_BROKER_TOKEN`. The key never enters a
+  runner container at all. This suits Compose and other hosts where services
+  share a network.
+
+Either way, the worst a job can do is register more runners for the same pool.
 
 ## 1. Create the GitHub App
 
@@ -54,7 +62,7 @@ the labels.
 [`examples/self-hosted/compose.yml`](../examples/self-hosted/compose.yml) runs a
 broker, one runner and a BuildKit daemon with CPU and memory caps.
 
-Broker environment:
+Broker environment (the runner uses the same App variables in direct mode):
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
@@ -67,8 +75,11 @@ Broker environment:
 | `FREELANE_RUNNER_PREFIX` | no | Runner name prefix, default `freelane` |
 | `PORT` | no | Listen port, default 8080 |
 
-Runner environment: `FREELANE_BROKER_URL` (for example `http://jit-broker:8080`)
-and `FREELANE_BROKER_TOKEN`. Run it with `restart: always`, because every exit
+Runner environment in broker mode: `FREELANE_BROKER_URL` (for example
+`http://jit-broker:8080`) and `FREELANE_BROKER_TOKEN`. In direct mode, give
+the runner the broker's App variables instead: `FREELANE_APP_ID`,
+`FREELANE_APP_KEY`, `FREELANE_ORG` or `FREELANE_REPO`, `FREELANE_LABELS`, and
+optionally `FREELANE_RUNNER_GROUP_ID` and `FREELANE_RUNNER_PREFIX`. Run it with `restart: always`, because every exit
 means one finished job. Scale with more replicas.
 
 Match the provider's `labels` to `FREELANE_LABELS`. For example,
