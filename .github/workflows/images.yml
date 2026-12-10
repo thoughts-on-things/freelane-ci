@@ -38,8 +38,8 @@ concurrency:
 
 jobs:
   build:
-    name: ${{ matrix.image }}
-    runs-on: ubuntu-latest
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write
@@ -47,6 +47,8 @@ jobs:
       fail-fast: false
       matrix:
         image: [runner, broker, daemon]
+        # Each architecture builds on its own hardware, so no step runs under emulation.
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -57,22 +59,46 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - id: meta
-        env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/freelane-${{ matrix.image }}
-        run: |
-          echo "tags=${IMAGE}:sha-${GITHUB_SHA::7},${IMAGE}:latest" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Layers come from the Actions cache (one scope per image and architecture); pull requests
+      # read main's.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ghcr.io/${{ github.repository_owner }}/freelane-${{ matrix.image }}:sha-${{ github.sha }}-${{ matrix.arch }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+  # Joins the per-architecture images under the tags people pull.
+  manifest:
+    name: ${{ matrix.image }} (multi-arch)
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [runner, broker, daemon]
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Layers come from the Actions cache (one scope per image); pull requests read main's.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,scope=${{ matrix.image }}
-          context: .
-          file: docker/${{ matrix.image }}.Dockerfile
-          platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/freelane-${{ matrix.image }}
+        run: |
+          docker buildx imagetools create \
+            --tag "${IMAGE}:sha-${GITHUB_SHA::7}" --tag "${IMAGE}:latest" \
+            "${IMAGE}:sha-${GITHUB_SHA}-amd64" "${IMAGE}:sha-${GITHUB_SHA}-arm64"
