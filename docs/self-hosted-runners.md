@@ -15,6 +15,10 @@ and exits. There are two ways to run a pool:
 | `ghcr.io/thoughts-on-things/freelane-broker` | Fixed pools: holds the GitHub App key and hands each runner a JIT config. |
 | `ghcr.io/thoughts-on-things/freelane-runner` | The official `actions-runner` image plus an entrypoint that gets one JIT config, runs one job and exits. |
 
+Every image is published for `linux/amd64` and `linux/arm64`, so Docker pulls the
+one that matches the host. On an arm64 host, set the provider's `arch` to
+`arm64`.
+
 Pair the pool with a [`self_hosted` provider](providers.md#self-hosted) so
 workflows use it only while it has a free runner and fall back to hosted
 providers otherwise.
