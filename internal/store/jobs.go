@@ -132,7 +132,9 @@ type JobFilter struct {
 	Repository string
 	// BeforeID continues a listing after the job with this ID.
 	BeforeID int64
-	Limit    int
+	// ActiveSince keeps unfinished jobs and those finished after it.
+	ActiveSince time.Time
+	Limit       int
 }
 
 // ListJobs returns jobs newest first.
@@ -151,6 +153,9 @@ func (s *Store) ListJobs(ctx context.Context, f JobFilter) ([]Job, error) {
 	}
 	if f.BeforeID > 0 {
 		add("id < $%d", f.BeforeID)
+	}
+	if !f.ActiveSince.IsZero() {
+		add("(finished_at IS NULL OR finished_at > $%d)", f.ActiveSince)
 	}
 	args = append(args, f.Limit)
 	rows, err := s.db.Query(ctx, fmt.Sprintf("SELECT %s FROM jobs WHERE %s ORDER BY id DESC LIMIT $%d",

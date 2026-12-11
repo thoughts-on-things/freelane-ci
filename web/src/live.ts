@@ -9,6 +9,8 @@ export interface Live {
   // The control plane's time now, in milliseconds, ticking every second.
   now: number;
   openPalette: () => void;
+  // Opens the add-machine sheet for admins, with a label picked.
+  addMachine: (pool?: string) => void;
 }
 
 export const LiveContext = createContext<Live | undefined>(undefined);

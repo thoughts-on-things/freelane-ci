@@ -138,6 +138,8 @@ message ListJobsRequest {
   int32 page_size = 3;
   // From the previous response; empty for the first page.
   string page_token = 4;
+  // Only jobs unfinished or finished after this time, to draw a timeline. Unset for every job.
+  google.protobuf.Timestamp active_since = 5;
 }
 
 message ListJobsResponse {

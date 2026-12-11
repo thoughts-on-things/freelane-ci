@@ -385,6 +385,23 @@ func TestRecordJobMovesItsRunner(t *testing.T) {
 	}
 }
 
+func TestListJobsActiveSince(t *testing.T) {
+	s := storetest.New(t)
+	finished := func(id int64, at time.Time) {
+		must(t, s.RecordJob(ctx, store.Job{ID: id, Pool: "a", Repository: "my-org/app", QueuedAt: t0}, t0))
+		must(t, s.RecordJob(ctx, store.Job{ID: id, FinishedAt: at, Result: "succeeded"}, at))
+	}
+	finished(1, t0.Add(time.Minute))
+	finished(2, t0.Add(10*time.Minute))
+	must(t, s.RecordJob(ctx, store.Job{ID: 3, Pool: "a", Repository: "my-org/app", QueuedAt: t0}, t0))
+
+	jobs, err := s.ListJobs(ctx, store.JobFilter{ActiveSince: t0.Add(5 * time.Minute), Limit: 10})
+	must(t, err)
+	if ids(jobs) != "3,2" {
+		t.Fatalf("active since = %s, want the unfinished job and the one finished after", ids(jobs))
+	}
+}
+
 func TestListJobsPages(t *testing.T) {
 	s := storetest.New(t)
 	for id := int64(1); id <= 5; id++ {

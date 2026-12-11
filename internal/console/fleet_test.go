@@ -75,6 +75,19 @@ func TestProblems(t *testing.T) {
 	}
 }
 
+func TestNoAgentSaysWhetherAMachineServesThePool(t *testing.T) {
+	s := state()
+	s.Runners = []store.Runner{{Pool: "other", AgentID: "a", State: store.RunnerBusy}, {Pool: "other", AgentID: "a", State: store.RunnerBusy}}
+	s.Jobs = []store.Job{waiting(1, t0)}
+	if got := s.Problems()[0].Title; got != "Machines for pool are full" {
+		t.Errorf("busy machine: title = %q", got)
+	}
+	s.Agents = nil
+	if got := s.Problems()[0].Title; got != "No machine can run pool jobs" {
+		t.Errorf("no machine: title = %q", got)
+	}
+}
+
 func TestFreeSlots(t *testing.T) {
 	cases := map[string]struct {
 		change func(*State)

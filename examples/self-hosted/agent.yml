@@ -1,6 +1,6 @@
 # A Freelane agent runs one machine's runners, on amd64 or arm64. Run one per machine. It dials out
 # to the control plane and opens no public port. Create an enrollment token in the dashboard
-# (machines, then e) and put it in .env as FREELANE_ENROLLMENT_TOKEN. It works once; afterwards the
+# (Machines, then Add machine) and put it in .env as FREELANE_ENROLLMENT_TOKEN. It works once; afterwards the
 # agent keeps its own credential in the state volume.
 # Pin image versions in production instead of :latest / :rootless.
 name: freelane-agent

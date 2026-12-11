@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
 	"github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1/freelanev1connect"
@@ -63,6 +64,8 @@ func asViewer[T any](msg *T) *connect.Request[T] {
 
 // newFixture serves the console as signed-in admin octocat, or viewer mona
 // for calls made asViewer. A proxy signs them in.
+var testSetup = AgentSetup{URL: "https://agents.example.com", Image: "ghcr.io/thoughts-on-things/freelane-agent:v1.0.0"}
+
 func newFixture(t *testing.T) *fixture {
 	return newFixtureLimited(t, nil)
 }
@@ -79,7 +82,7 @@ func newFixtureLimited(t *testing.T, perRepo *limit.Limiter) *fixture {
 	public, _ := url.Parse("https://ci.example.com")
 	a := auth.New(auth.Config{PublicURL: public}, s, time.Now, slog.New(slog.DiscardHandler))
 	svc := New(s, gh, github.NewOIDC(issuer.Server.URL, "https://ci.example.com", issuer.Server.Client(), func() time.Time { return t0 }),
-		a, func() time.Time { return t0 }, slog.New(slog.DiscardHandler))
+		a, testSetup, func() time.Time { return t0 }, slog.New(slog.DiscardHandler))
 	signedIn := func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user := auth.User{Login: "octocat", Admin: true}
@@ -125,6 +128,12 @@ func TestListJobsPages(t *testing.T) {
 	if len(first.Msg.Jobs) != 2 || first.Msg.NextPageToken == "" || len(second.Msg.Jobs) != 1 || second.Msg.Jobs[0].Id != 1 || second.Msg.NextPageToken != "" {
 		t.Fatalf("pages = %v / %v", first.Msg, second.Msg)
 	}
+	must(t, f.store.RecordJob(t.Context(), store.Job{ID: 1, FinishedAt: t0.Add(time.Minute), Result: "succeeded"}, t0))
+	active, err := f.fleet.ListJobs(t.Context(), connect.NewRequest(&freelanev1.ListJobsRequest{ActiveSince: timestamppb.New(t0.Add(2 * time.Minute))}))
+	must(t, err)
+	if len(active.Msg.Jobs) != 2 || active.Msg.Jobs[1].Id != 2 {
+		t.Fatalf("active since = %v, want the two unfinished jobs", active.Msg.Jobs)
+	}
 	_, err = f.fleet.ListJobs(t.Context(), connect.NewRequest(&freelanev1.ListJobsRequest{PageToken: "!!"}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("bad token: %v", err)
@@ -163,7 +172,8 @@ func TestEnrollmentAndRevocation(t *testing.T) {
 	}
 	created, err := f.agents.CreateEnrollmentToken(ctx, connect.NewRequest(&freelanev1.CreateEnrollmentTokenRequest{Name: "homelab-1"}))
 	must(t, err)
-	if !strings.HasPrefix(created.Msg.Token, token.Enrollment) || !created.Msg.ExpiresAt.AsTime().Equal(t0.Add(EnrollmentTTL)) {
+	if !strings.HasPrefix(created.Msg.Token, token.Enrollment) || !created.Msg.ExpiresAt.AsTime().Equal(t0.Add(EnrollmentTTL)) ||
+		created.Msg.ServerUrl != testSetup.URL || created.Msg.AgentImage != testSetup.Image {
 		t.Fatalf("token = %+v", created.Msg)
 	}
 	agent, err := f.store.Enroll(ctx, token.Hash(created.Msg.Token), []byte("c"), "", t0)

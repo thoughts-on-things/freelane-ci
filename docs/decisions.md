@@ -82,6 +82,18 @@ Cost: a removed member keeps access for up to 15 minutes unless an admin signs
 everyone out, limits loosen as replicas are added, and the server must be told
 the web service's addresses.
 
+## Dashboard
+
+- One live `Watch` stream of the fleet draws Now and Machines; the timeline
+  pages `ListJobs` with `active_since` for the range it shows, so no
+  aggregate tables or metrics store are needed. It reads at most 5000 jobs.
+- The UI speaks the user's words (label, machine, slot, job container) and
+  shows every problem as a card with its fix. Geist Sans sets the text and
+  Geist Mono only data. Keys live in `⌘K` and the `?` sheet, not on screen.
+
+Cost: a busy fleet's 24-hour timeline can hit the 5000-job cap and show only
+the latest jobs.
+
 ## Actions cache
 
 - Jobs use the cache with no workflow changes: the runner entrypoint renames

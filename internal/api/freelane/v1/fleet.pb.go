@@ -895,7 +895,9 @@ type ListJobsRequest struct {
 	Repository string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
 	PageSize   int32  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// From the previous response; empty for the first page.
-	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageToken string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Only jobs unfinished or finished after this time, to draw a timeline. Unset for every job.
+	ActiveSince   *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=active_since,json=activeSince,proto3" json:"active_since,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -956,6 +958,13 @@ func (x *ListJobsRequest) GetPageToken() string {
 		return x.PageToken
 	}
 	return ""
+}
+
+func (x *ListJobsRequest) GetActiveSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ActiveSince
+	}
+	return nil
 }
 
 type ListJobsResponse struct {
@@ -1195,7 +1204,7 @@ const file_freelane_v1_fleet_proto_rawDesc = "" +
 	"\rKIND_NO_AGENT\x10\x02\x12\x13\n" +
 	"\x0fKIND_SLOW_START\x10\x03\x12\x16\n" +
 	"\x12KIND_AGENT_OFFLINE\x10\x04\x12\x16\n" +
-	"\x12KIND_NOT_LISTENING\x10\x05\"\x81\x01\n" +
+	"\x12KIND_NOT_LISTENING\x10\x05\"\xc0\x01\n" +
 	"\x0fListJobsRequest\x12\x12\n" +
 	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x1e\n" +
 	"\n" +
@@ -1203,7 +1212,8 @@ const file_freelane_v1_fleet_proto_rawDesc = "" +
 	"repository\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x04 \x01(\tR\tpageToken\"`\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\x12=\n" +
+	"\factive_since\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vactiveSince\"`\n" +
 	"\x10ListJobsResponse\x12$\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x10.freelane.v1.JobR\x04jobs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x1f\n" +
@@ -1265,19 +1275,20 @@ var file_freelane_v1_fleet_proto_depIdxs = []int32{
 	14, // 14: freelane.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
 	1,  // 15: freelane.v1.Problem.kind:type_name -> freelane.v1.Problem.Kind
 	14, // 16: freelane.v1.Problem.since:type_name -> google.protobuf.Timestamp
-	8,  // 17: freelane.v1.ListJobsResponse.jobs:type_name -> freelane.v1.Job
-	8,  // 18: freelane.v1.GetJobResponse.job:type_name -> freelane.v1.Job
-	2,  // 19: freelane.v1.FleetService.Watch:input_type -> freelane.v1.WatchRequest
-	10, // 20: freelane.v1.FleetService.ListJobs:input_type -> freelane.v1.ListJobsRequest
-	12, // 21: freelane.v1.FleetService.GetJob:input_type -> freelane.v1.GetJobRequest
-	3,  // 22: freelane.v1.FleetService.Watch:output_type -> freelane.v1.WatchResponse
-	11, // 23: freelane.v1.FleetService.ListJobs:output_type -> freelane.v1.ListJobsResponse
-	13, // 24: freelane.v1.FleetService.GetJob:output_type -> freelane.v1.GetJobResponse
-	22, // [22:25] is the sub-list for method output_type
-	19, // [19:22] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	14, // 17: freelane.v1.ListJobsRequest.active_since:type_name -> google.protobuf.Timestamp
+	8,  // 18: freelane.v1.ListJobsResponse.jobs:type_name -> freelane.v1.Job
+	8,  // 19: freelane.v1.GetJobResponse.job:type_name -> freelane.v1.Job
+	2,  // 20: freelane.v1.FleetService.Watch:input_type -> freelane.v1.WatchRequest
+	10, // 21: freelane.v1.FleetService.ListJobs:input_type -> freelane.v1.ListJobsRequest
+	12, // 22: freelane.v1.FleetService.GetJob:input_type -> freelane.v1.GetJobRequest
+	3,  // 23: freelane.v1.FleetService.Watch:output_type -> freelane.v1.WatchResponse
+	11, // 24: freelane.v1.FleetService.ListJobs:output_type -> freelane.v1.ListJobsResponse
+	13, // 25: freelane.v1.FleetService.GetJob:output_type -> freelane.v1.GetJobResponse
+	23, // [23:26] is the sub-list for method output_type
+	20, // [20:23] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_freelane_v1_fleet_proto_init() }

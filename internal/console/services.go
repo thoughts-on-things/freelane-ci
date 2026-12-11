@@ -60,12 +60,21 @@ func Read(ctx context.Context, s *store.Store, now time.Time) (State, error) {
 	return st, nil
 }
 
+// AgentSetup is what the dashboard needs to write a new machine's agent command.
+type AgentSetup struct {
+	// URL is the address agents dial; empty when the operator didn't say.
+	URL string
+	// Image is the agent image matching this control plane.
+	Image string
+}
+
 // Services holds every console handler.
 type Services struct {
 	store  *store.Store
 	github dispatch.GitHub
 	oidc   *github.OIDC
 	auth   *auth.Auth
+	setup  AgentSetup
 	now    func() time.Time
 	logger *slog.Logger
 }
@@ -78,8 +87,8 @@ var (
 	_ freelanev1connect.AuditServiceHandler    = (*Services)(nil)
 )
 
-func New(s *store.Store, gh dispatch.GitHub, oidc *github.OIDC, a *auth.Auth, now func() time.Time, logger *slog.Logger) *Services {
-	return &Services{store: s, github: gh, oidc: oidc, auth: a, now: now, logger: logger}
+func New(s *store.Store, gh dispatch.GitHub, oidc *github.OIDC, a *auth.Auth, setup AgentSetup, now func() time.Time, logger *slog.Logger) *Services {
+	return &Services{store: s, github: gh, oidc: oidc, auth: a, setup: setup, now: now, logger: logger}
 }
 
 func (s *Services) internal(doing string, err error) error {
@@ -136,7 +145,9 @@ func (s *Services) ListJobs(ctx context.Context, req *connect.Request[freelanev1
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := s.store.ListJobs(ctx, store.JobFilter{Pool: req.Msg.Pool, Repository: req.Msg.Repository, Limit: size + 1, BeforeID: before})
+	jobs, err := s.store.ListJobs(ctx, store.JobFilter{
+		Pool: req.Msg.Pool, Repository: req.Msg.Repository, Limit: size + 1, BeforeID: before, ActiveSince: timeOf(req.Msg.ActiveSince),
+	})
 	if err != nil {
 		return nil, s.internal("listing jobs", err)
 	}
@@ -245,7 +256,9 @@ func (s *Services) CreateEnrollmentToken(ctx context.Context, req *connect.Reque
 		return nil, s.internal("creating enrollment token", err)
 	}
 	s.auth.Audit(ctx, store.AuditEnrollmentTokenCreated, name)
-	return connect.NewResponse(&freelanev1.CreateEnrollmentTokenResponse{Token: enrollment, ExpiresAt: ts(expires)}), nil
+	return connect.NewResponse(&freelanev1.CreateEnrollmentTokenResponse{
+		Token: enrollment, ExpiresAt: ts(expires), ServerUrl: s.setup.URL, AgentImage: s.setup.Image,
+	}), nil
 }
 
 func (s *Services) RevokeAgent(ctx context.Context, req *connect.Request[freelanev1.RevokeAgentRequest]) (*connect.Response[freelanev1.RevokeAgentResponse], error) {

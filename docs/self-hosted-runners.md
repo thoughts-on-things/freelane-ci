@@ -70,6 +70,7 @@ network or a tailnet with Tailscale Serve both work).
 | --- | --- | --- |
 | `FREELANE_DATABASE_URL` | yes | Postgres URL |
 | `FREELANE_PUBLIC_URL` | yes | The dashboard's address, such as `https://ci.example.com`. `https` unless it's `localhost`. |
+| `FREELANE_AGENT_URL` | no | The address agents dial, such as `https://agents.example.com`, so Add machine writes it into the command. `https` unless it's `localhost`. |
 | `FREELANE_APP_ID` | yes | App ID |
 | `FREELANE_APP_KEY` | yes | App private key (PEM). Literal `\n` sequences are accepted. |
 | `FREELANE_AUTH` | yes | `github` or `proxy` ([Dashboard](dashboard.md#sign-in)) |
@@ -125,8 +126,9 @@ tag: a moving tag such as `:latest` stays at whatever version was pulled first.
 ## 5. Enroll agents
 
 On each machine, run [`examples/self-hosted/agent.yml`](../examples/self-hosted/agent.yml).
-In the dashboard, open machines and press `e` to create a single-use enrollment
-token for it; it expires after an hour. The agent trades it for its own
+In the dashboard, open Machines and press **Add machine**: pick its labels and
+slots, and it writes the `docker run` command with a single-use enrollment
+token that expires after an hour. The agent trades it for its own
 credential, saved in its state volume, so later restarts need no token.
 
 | Variable | Required | Meaning |
@@ -142,7 +144,7 @@ credential, saved in its state volume, so later restarts need no token.
 | `DOCKER_HOST` | no | Engine socket, default `unix:///var/run/docker.sock` |
 
 Runner images are pulled the first time a machine needs them. To retire a
-machine, revoke it in the dashboard: its credential stops working and its
+machine, remove it in the dashboard: its credential stops working and its
 runners are forgotten. To bring it back, delete its state volume and enroll it
 again.
 

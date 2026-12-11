@@ -16,24 +16,31 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/thoughts-on-things/freelane-ci/internal/console"
 	"github.com/thoughts-on-things/freelane-ci/internal/protocol"
 	"github.com/thoughts-on-things/freelane-ci/internal/s3"
 	"github.com/thoughts-on-things/freelane-ci/internal/store"
 )
 
-// runnerRepository publishes the runner image beside every control plane build.
-const runnerRepository = "ghcr.io/thoughts-on-things/freelane-runner"
+// The runner and agent images are published beside every control plane build.
+const (
+	runnerRepository = "ghcr.io/thoughts-on-things/freelane-runner"
+	agentRepository  = "ghcr.io/thoughts-on-things/freelane-agent"
+)
 
-// RunnerImage is the runner image pools of a control plane build use unless
-// they set one: the runner published with that build. Its tag never moves, so
-// a machine's cached copy is never stale. A build without a version, such as
-// go run, has none, and its pools must name an image.
-func RunnerImage(version string) string {
+// published is an image released with a control plane build. Its tag never
+// moves, so a machine's cached copy is never stale. A build without a version,
+// such as go run, has none.
+func published(repository, version string) string {
 	if version == "" || version == "dev" {
 		return ""
 	}
-	return runnerRepository + ":" + version
+	return repository + ":" + version
 }
+
+// RunnerImage is the runner image pools of a control plane build use unless
+// they set one. Without a published one, pools must name an image.
+func RunnerImage(version string) string { return published(runnerRepository, version) }
 
 // Config is the control plane's configuration, from FREELANE_* variables.
 type Config struct {
@@ -65,6 +72,9 @@ type Config struct {
 	CacheMaxSize int64
 
 	JobRetention time.Duration
+
+	// AgentSetup goes into the dashboard's command for a new machine.
+	AgentSetup console.AgentSetup
 }
 
 // poolFile is the pools file's shape; schemas/pools.schema.json describes it
@@ -89,6 +99,19 @@ var (
 	scopePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9_.-]+)?$`)
 )
 
+// origin reads an https address with no path, or http on localhost.
+func origin(name, raw, what string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "":
+		return nil, fmt.Errorf("set %s to %s", name, what)
+	case u.Scheme != "https" && (u.Scheme != "http" || !isLoopback(u.Hostname())):
+		return nil, fmt.Errorf("%s must use https unless it is on localhost, got %q", name, u)
+	}
+	u.Path = ""
+	return u, nil
+}
+
 // Load reads the configuration of a control plane build. readFile reads the
 // pools file.
 func Load(getenv func(string) string, readFile func(string) ([]byte, error), version string) (Config, error) {
@@ -111,15 +134,19 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error), ver
 	if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
 		fail("FREELANE_LISTEN must be host:port such as :8080, got %q", cfg.Listen)
 	}
-	public, err := url.Parse(getenv("FREELANE_PUBLIC_URL"))
-	switch {
-	case err != nil || public.Host == "" || (public.Path != "" && public.Path != "/") || public.RawQuery != "":
-		fail("set FREELANE_PUBLIC_URL to the dashboard's address, such as https://ci.example.com")
-	case public.Scheme != "https" && (public.Scheme != "http" || !isLoopback(public.Hostname())):
-		fail("FREELANE_PUBLIC_URL must use https unless it is on localhost, got %q", public)
-	default:
-		public.Path = ""
-		cfg.PublicURL = public
+	public, err := origin("FREELANE_PUBLIC_URL", getenv("FREELANE_PUBLIC_URL"), "the dashboard's address, such as https://ci.example.com")
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.PublicURL = public
+	cfg.AgentSetup.Image = published(agentRepository, version)
+	if raw := getenv("FREELANE_AGENT_URL"); raw != "" {
+		agents, err := origin("FREELANE_AGENT_URL", raw, "the address agents dial, such as https://agents.example.com")
+		if err != nil {
+			errs = append(errs, err)
+		} else {
+			cfg.AgentSetup.URL = agents.String()
+		}
 	}
 
 	// Without the web service's addresses, every request through it would
