@@ -13,7 +13,8 @@
 - Self-hosted providers with capacity routing and public-repo guards
 - Self-hosted pools: a control plane on Postgres and agents on amd64 and arm64
   machines, one ephemeral runner container per job through GitHub runner scale sets
-- Live dashboard with GitHub or proxy sign-in, and its API
+- Live dashboard with GitHub or proxy sign-in, viewer and admin roles, an audit
+  log, and its API, hardened for a public address
 - Built-in Actions cache for self-hosted pools on S3-compatible storage
 
 ## Next

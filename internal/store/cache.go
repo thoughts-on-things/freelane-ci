@@ -142,14 +142,15 @@ func (s *Store) DeleteCacheEntry(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Expire deletes finished jobs older than jobsBefore, and expired sessions
-// and enrollment tokens.
-func (s *Store) Expire(ctx context.Context, now, jobsBefore time.Time) error {
+// Expire deletes finished jobs and audit events older than historyBefore, and
+// expired sessions and enrollment tokens.
+func (s *Store) Expire(ctx context.Context, now, historyBefore time.Time) error {
 	for _, q := range []struct {
 		sql, what string
 		before    time.Time
 	}{
-		{"DELETE FROM jobs WHERE finished_at < $1", "old jobs", jobsBefore},
+		{"DELETE FROM jobs WHERE finished_at < $1", "old jobs", historyBefore},
+		{"DELETE FROM audit_events WHERE at < $1", "old audit events", historyBefore},
 		{"DELETE FROM sessions WHERE expires_at < $1", "expired sessions", now},
 		{"DELETE FROM enrollment_tokens WHERE expires_at < $1", "expired enrollment tokens", now},
 	} {

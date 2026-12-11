@@ -21,12 +21,16 @@ const runnerNotes: Record<Runner_State, string> = {
 
 // Machines answers: is there enough capacity, and is every machine healthy?
 export function MachinesPage() {
-  const { fleet, now } = useLive();
+  const { fleet, now, session } = useLive();
+  // Only admins enroll and revoke: an enrolled machine gets the org's jobs and their secrets.
+  const admin = session?.admin ?? false;
   const [enrolling, setEnrolling] = useState(false);
   const [revoking, setRevoking] = useState<Agent>();
   const jobs = new Map(fleet.jobs.map((j) => [j.id, j]));
   const agentNames = new Map(fleet.agents.map((a) => [a.id, a.name]));
-  const keys: Key[] = [{ keys: ["e"], label: "enroll agent", run: () => setEnrolling(true) }];
+  const keys: Key[] = admin
+    ? [{ keys: ["e"], label: "enroll agent", run: () => setEnrolling(true) }]
+    : [];
 
   function runnerRow(runner: Runner) {
     const job = runner.state === Runner_State.BUSY ? jobs.get(runner.jobId) : undefined;
@@ -76,14 +80,16 @@ export function MachinesPage() {
         tone={agent.online ? "run" : "attn"}
         value={`${used}/${agent.slots}`}
         action={
-          <button
-            type="button"
-            className="text-[12px] text-dim transition-colors hover:text-attn"
-            onClick={() => setRevoking(agent)}
-            aria-label={`revoke ${agent.name}`}
-          >
-            revoke
-          </button>
+          admin && (
+            <button
+              type="button"
+              className="text-[12px] text-dim transition-colors hover:text-attn"
+              onClick={() => setRevoking(agent)}
+              aria-label={`revoke ${agent.name}`}
+            >
+              revoke
+            </button>
+          )
         }
       />
     );
@@ -95,9 +101,11 @@ export function MachinesPage() {
       verdict={machinesVerdict(fleet)}
       keys={keys}
       actions={
-        <Action hotkey="e" onClick={() => setEnrolling(true)} primary={fleet.agents.length === 0}>
-          enroll agent
-        </Action>
+        admin && (
+          <Action hotkey="e" onClick={() => setEnrolling(true)} primary={fleet.agents.length === 0}>
+            enroll agent
+          </Action>
+        )
       }
     >
       <Panel title="pools" meta={poolsMeta(fleet)}>
@@ -116,9 +124,13 @@ export function MachinesPage() {
         {fleet.agents.length === 0 && (
           <Quiet>
             no agents yet. an agent runs runners on one machine.{" "}
-            <button type="button" className={buttonClass()} onClick={() => setEnrolling(true)}>
-              enroll one
-            </button>
+            {admin ? (
+              <button type="button" className={buttonClass()} onClick={() => setEnrolling(true)}>
+                enroll one
+              </button>
+            ) : (
+              "an admin enrolls them."
+            )}
           </Quiet>
         )}
       </Panel>

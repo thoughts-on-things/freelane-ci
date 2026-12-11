@@ -146,7 +146,7 @@ func (f *fixture) agent(t *testing.T, name string, slots int) store.Agent {
 	t.Helper()
 	ctx := t.Context()
 	must(t, f.store.CreateEnrollmentToken(ctx, []byte(name), name, "octocat", t0.Add(time.Hour)))
-	a, err := f.store.Enroll(ctx, []byte(name), []byte("c-"+name), t0)
+	a, err := f.store.Enroll(ctx, []byte(name), []byte("c-"+name), "", t0)
 	must(t, err)
 	must(t, f.store.SaveOffer(ctx, a.ID, store.Offer{Arch: f.pool.Arch, Slots: slots, Pools: []string{f.pool.Name}}, f.now))
 	return a

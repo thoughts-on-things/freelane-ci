@@ -59,9 +59,28 @@ Cost: a database to run and back up, even for one machine.
   one origin: first-party cookies, no CORS, and the agent API stays private.
   Its address is `FREELANE_PUBLIC_URL`.
 - Sign-in is GitHub OAuth limited to an org or team, or a trusted proxy's user
-  header. Sessions are hashed in Postgres for 12 hours.
-- The router authenticates with the workflow's GitHub OIDC token, so
-  workflows store no secret. Public repositories never get capacity.
+  header. Sessions are hashed in Postgres for 12 hours, and GitHub confirms
+  membership and role again every 15 minutes rather than at every request, so
+  the GitHub API isn't on every call's path. When GitHub can't answer, calls
+  fail until it does; the session stays.
+- Two roles: viewers see everything, admins change who runs jobs. Admins come
+  from a GitHub team or a list of names, and there must be at least one, so a
+  deployment never starts with every member able to enroll machines.
+- Rate limits are token buckets in each replica's memory, so behind N
+  replicas a client gets up to N times the rate. They are ceilings against
+  floods, not quotas, and keeping them in Postgres would add a write to every
+  request, the load they exist to shed. Clients are keyed by the address the
+  web service names, read only from `FREELANE_TRUSTED_PROXIES`.
+- An audit log of sign-ins and changes lives in Postgres beside job history.
+- The router authenticates with the workflow's GitHub OIDC token, checked
+  before the request is read, so workflows store no secret. Public
+  repositories never get capacity.
+- 2FA is the org's own GitHub setting, which removes members without it;
+  Freelane doesn't read it, as that needs broader App permissions.
+
+Cost: a removed member keeps access for up to 15 minutes unless an admin signs
+everyone out, limits loosen as replicas are added, and the server must be told
+the web service's addresses.
 
 ## Actions cache
 

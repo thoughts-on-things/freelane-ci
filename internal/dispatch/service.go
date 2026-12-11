@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"regexp"
 	"slices"
 	"strings"
@@ -81,7 +82,10 @@ func (s *Service) internal(doing string, err error) error {
 
 func (s *Service) Enroll(ctx context.Context, req *connect.Request[freelanev1.EnrollRequest]) (*connect.Response[freelanev1.EnrollResponse], error) {
 	credential := token.New(token.Agent)
-	agent, err := s.store.Enroll(ctx, token.Hash(req.Msg.Token), token.Hash(credential), s.now())
+	// Agents dial the control plane directly, not through the web service,
+	// so the peer is the agent or its TLS proxy.
+	ip, _, _ := net.SplitHostPort(req.Peer().Addr)
+	agent, err := s.store.Enroll(ctx, token.Hash(req.Msg.Token), token.Hash(credential), ip, s.now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("the enrollment token is unknown, used or expired; create a new one"))

@@ -50,7 +50,7 @@ func TestSweep(t *testing.T) {
 
 	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}))
 	must(t, s.CreateEnrollmentToken(ctx, []byte("t"), "box", "octocat", now))
-	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), t0)
+	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), "", t0)
 	must(t, err)
 	must(t, s.SaveOffer(ctx, agent.ID, store.Offer{Arch: "amd64", Slots: 1, Pools: []string{"pool"}}, t0))
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "pool-a", Pool: "pool", AgentID: agent.ID}, t0))
@@ -102,7 +102,7 @@ func TestSweepAfterAnOutageKeepsRunners(t *testing.T) {
 	ctx := t.Context()
 	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}))
 	must(t, s.CreateEnrollmentToken(ctx, []byte("t"), "box", "octocat", t0.Add(time.Hour)))
-	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), t0)
+	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), "", t0)
 	must(t, err)
 	must(t, s.SaveOffer(ctx, agent.ID, store.Offer{Arch: "amd64", Slots: 1, Pools: []string{"pool"}}, t0))
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "pool-a", Pool: "pool", AgentID: agent.ID}, t0))

@@ -26,7 +26,7 @@ func pool(name string) store.Pool {
 func enroll(t *testing.T, s *store.Store, name string, slots int, pools ...string) store.Agent {
 	t.Helper()
 	must(t, s.CreateEnrollmentToken(ctx, []byte("token-"+name), name, "octocat", t0.Add(time.Hour)))
-	agent, err := s.Enroll(ctx, []byte("token-"+name), []byte("credential-"+name), t0)
+	agent, err := s.Enroll(ctx, []byte("token-"+name), []byte("credential-"+name), "", t0)
 	must(t, err)
 	must(t, s.SaveOffer(ctx, agent.ID, store.Offer{Arch: "amd64", Slots: slots, Pools: pools}, t0))
 	return agent
@@ -135,18 +135,18 @@ func TestEnrollment(t *testing.T) {
 	s := storetest.New(t)
 	must(t, s.CreateEnrollmentToken(ctx, []byte("lost"), "box", "octocat", t0.Add(time.Hour)))
 	must(t, s.CreateEnrollmentToken(ctx, []byte("t"), "box", "octocat", t0.Add(time.Hour)))
-	if _, err := s.Enroll(ctx, []byte("lost"), []byte("c"), t0); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Enroll(ctx, []byte("lost"), []byte("c"), "", t0); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("Enroll with a replaced token: %v, want ErrNotFound", err)
 	}
-	if _, err := s.Enroll(ctx, []byte("t"), []byte("c"), t0.Add(2*time.Hour)); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Enroll(ctx, []byte("t"), []byte("c"), "", t0.Add(2*time.Hour)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("Enroll with an expired token: %v, want ErrNotFound", err)
 	}
-	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), t0)
+	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), "", t0)
 	must(t, err)
 	if agent.Name != "box" {
 		t.Fatalf("agent name = %q, want box", agent.Name)
 	}
-	if _, err := s.Enroll(ctx, []byte("t"), []byte("c2"), t0); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Enroll(ctx, []byte("t"), []byte("c2"), "", t0); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("second Enroll with the same token: %v, want ErrNotFound", err)
 	}
 	if err := s.CreateEnrollmentToken(ctx, []byte("t2"), "box", "octocat", t0.Add(time.Hour)); !errors.Is(err, store.ErrConflict) {
@@ -616,12 +616,12 @@ func TestDeleteAgentReturnsItsRunners(t *testing.T) {
 	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
 	agent := enroll(t, s, "box", 1, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "r", Pool: "a", AgentID: agent.ID}, t0))
-	runners, err := s.DeleteAgent(ctx, agent.ID, t0)
+	name, runners, err := s.DeleteAgent(ctx, agent.ID, t0)
 	must(t, err)
-	if len(runners) != 1 {
-		t.Fatalf("runners = %v, want the agent's one", runners)
+	if name != "box" || len(runners) != 1 {
+		t.Fatalf("deleted %q with runners %v, want box and its one runner", name, runners)
 	}
-	if _, err := s.DeleteAgent(ctx, agent.ID, t0); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := s.DeleteAgent(ctx, agent.ID, t0); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("second delete: %v, want ErrNotFound", err)
 	}
 }
@@ -651,5 +651,36 @@ func wait(t *testing.T, ch <-chan struct{}) {
 	case <-ch:
 	case <-time.After(5 * time.Second):
 		t.Fatal("no notification")
+	}
+}
+
+func TestSessions(t *testing.T) {
+	s := storetest.New(t)
+	must(t, s.CreateSession(ctx, []byte("a"), store.Session{Login: "octocat", CheckedAt: t0}, t0.Add(time.Hour)))
+	must(t, s.CreateSession(ctx, []byte("b"), store.Session{Login: "mona", Admin: true, CheckedAt: t0}, t0.Add(time.Hour)))
+	must(t, s.RecheckedSession(ctx, []byte("a"), true, t0.Add(time.Minute)))
+	got, err := s.GetSession(ctx, []byte("a"), t0)
+	must(t, err)
+	if want := (store.Session{Login: "octocat", Admin: true, CheckedAt: t0.Add(time.Minute)}); got.Login != want.Login || got.Admin != want.Admin || !got.CheckedAt.Equal(want.CheckedAt) {
+		t.Fatalf("session = %+v, want %+v", got, want)
+	}
+	if _, err := s.GetSession(ctx, []byte("a"), t0.Add(time.Hour)); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expired session: %v, want ErrNotFound", err)
+	}
+	ended, err := s.DeleteSessions(ctx)
+	if err != nil || ended != 2 {
+		t.Fatalf("DeleteSessions = %d, %v; want both", ended, err)
+	}
+}
+
+func TestExpireDropsOldAuditEvents(t *testing.T) {
+	s := storetest.New(t)
+	must(t, s.AddAuditEvent(ctx, store.AuditEvent{At: t0, Actor: "octocat", Action: store.AuditSignedIn}))
+	must(t, s.AddAuditEvent(ctx, store.AuditEvent{At: t0.Add(48 * time.Hour), Actor: "mona", Action: store.AuditSignedIn, IP: "192.0.2.1"}))
+	must(t, s.Expire(ctx, t0.Add(48*time.Hour), t0.Add(24*time.Hour)))
+	events, err := s.ListAuditEvents(ctx, 0, 10)
+	must(t, err)
+	if len(events) != 1 || events[0].Actor != "mona" || events[0].IP != "192.0.2.1" {
+		t.Fatalf("events = %+v, want only the recent one", events)
 	}
 }

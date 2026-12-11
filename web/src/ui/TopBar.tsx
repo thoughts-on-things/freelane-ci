@@ -14,16 +14,20 @@ export function TopBar({
   state,
   login,
   signOutPath,
+  admin,
 }: {
   problems: number;
   state: Status;
   login?: string;
   // Empty when a proxy signs users in and out.
   signOutPath?: string;
+  // Only admins read the audit log, so only they get its tab.
+  admin?: boolean;
 }) {
   const tabs = [
     { to: "/", n: "1", label: "now", badge: problems || undefined },
     { to: "/machines", n: "2", label: "machines" },
+    ...(admin ? [{ to: "/access", n: "3", label: "access" } as const] : []),
   ] as const;
   return (
     <header className="glass sticky top-0 z-10 border-ink/8 border-b">

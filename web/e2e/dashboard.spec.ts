@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { busyFleet, refuseSignIn, serveFleet, serveUnary } from "./fleet";
+import { busyFleet, refuseSignIn, serveFleet, serveUnary, signIn } from "./fleet";
 
 test("now leads with what needs a person and its one action", async ({ page }) => {
   await serveFleet(page, busyFleet());
@@ -28,6 +28,7 @@ test("machines shows pools, agents and runners", async ({ page }) => {
 
 test("enrolling an agent shows its token once", async ({ page }) => {
   await serveFleet(page, busyFleet());
+  await signIn(page, true);
   await serveUnary(page, "AgentsService/CreateEnrollmentToken", {
     token: "flenroll_abc",
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
@@ -35,6 +36,8 @@ test("enrolling an agent shows its token once", async ({ page }) => {
   await page.goto("/machines");
   // Wait for the page itself: the "connecting" placeholder has a heading too.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 of 4 busy. a pool is full.");
+  // The key is bound once the session says this is an admin.
+  await expect(page.getByRole("button", { name: /enroll agent/ })).toBeVisible();
   await page.keyboard.press("e");
   const dialog = page.getByRole("dialog", { name: "enroll an agent" });
   await dialog.getByLabel("name").fill("Bad Name");
@@ -47,6 +50,7 @@ test("enrolling an agent shows its token once", async ({ page }) => {
 
 test("revoking an agent asks first", async ({ page }) => {
   await serveFleet(page, busyFleet());
+  await signIn(page, true);
   let revoked = "";
   await page.route("**/freelane.v1.AgentsService/RevokeAgent", (route) => {
     revoked = route.request().postData() ?? "";
@@ -58,6 +62,59 @@ test("revoking an agent asks first", async ({ page }) => {
   await dialog.getByRole("button", { name: "revoke", exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(JSON.parse(revoked)).toEqual({ id: "a2" });
+});
+
+test("viewers see machines without the controls that change them", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await signIn(page, false);
+  await page.goto("/machines");
+  await expect(page.getByRole("banner")).toContainText("mona");
+  await expect(page.getByRole("region", { name: "agents" })).toContainText("homelab");
+  await expect(page.getByRole("button", { name: /enroll agent/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "revoke pi" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /access/ })).toHaveCount(0);
+});
+
+test("admins read the audit log and can sign everyone out", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await signIn(page, true);
+  await serveUnary(page, "AuditService/ListAuditEvents", {
+    events: [
+      {
+        id: "2",
+        at: new Date().toISOString(),
+        actor: "stranger",
+        action: "sign_in_refused",
+        subject: "my-org",
+        ip: "203.0.113.9",
+      },
+      {
+        id: "1",
+        at: "2026-12-01T09:00:00Z",
+        actor: "octocat",
+        action: "enrollment_token_created",
+        subject: "rack-2",
+      },
+    ],
+  });
+  let signedOut = false;
+  await page.route("**/freelane.v1.SessionService/SignOutEveryone", (route) => {
+    signedOut = true;
+    return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 needs you.");
+  await page.getByRole("link", { name: /access/ }).click();
+  await expect(page).toHaveURL(/\/access$/);
+  const log = page.getByRole("region", { name: "audit log" });
+  await expect(log).toContainText("was refused, not in my-org from 203.0.113.9");
+  await expect(log).toContainText("created an enrollment token for rack-2");
+  await expect(log).toContainText("2026-12-01");
+
+  await page.getByRole("button", { name: /sign out everyone/ }).click();
+  const dialog = page.getByRole("dialog", { name: "sign out everyone" });
+  await dialog.getByRole("button", { name: "sign out everyone" }).click();
+  await expect.poll(() => signedOut).toBe(true);
 });
 
 test("a job splits its time and links to its run on github", async ({ page }) => {

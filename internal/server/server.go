@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/actions/scaleset"
 
 	"github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1/freelanev1connect"
@@ -52,7 +53,11 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		return err
 	}
 
-	authCfg := auth.Config{PublicURL: cfg.PublicURL, Org: cfg.GitHubOrg, Team: cfg.GitHubTeam, TrustedProxies: cfg.TrustedProxies}
+	limits := newLimits(time.Now)
+	authCfg := auth.Config{
+		PublicURL: cfg.PublicURL, Org: cfg.GitHubOrg, Team: cfg.GitHubTeam, AdminTeam: cfg.GitHubAdminTeam, Admins: cfg.Admins,
+		TrustedProxies: cfg.TrustedProxies, SignInLimit: limits.SignIn, ClientLimit: limits.Client, UserLimit: limits.User,
+	}
 	if cfg.Auth == "github" {
 		authCfg.GitHub = signIn{
 			OAuth: github.OAuth{ClientID: cfg.GitHubClientID, ClientSecret: cfg.GitHubClientSecret, WebURL: github.DefaultWebURL, APIURL: github.DefaultAPIURL, Client: client},
@@ -61,7 +66,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	}
 	guard := auth.New(authCfg, db, time.Now, logger)
 	services := console.New(db, app, github.NewOIDC(github.ActionsIssuer, cfg.PublicURL.String(), client, time.Now), guard, time.Now, logger)
-	handler := Handler(db, dispatch.New(db, app, arch, time.Now, logger), services, guard)
+	handler := Handler(db, dispatch.New(db, app, arch, time.Now, logger), services, guard, limits)
 
 	// Background work must end before the database closes: the pool manager
 	// releases its leases and closes its message sessions on the way out.
@@ -82,11 +87,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("listening on %s: %w", cfg.Listen, err)
 	}
-	server := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
-	}
+	server := newHTTPServer(ctx, handler, defaultTimeouts)
 	logger.Info("control plane listening", "addr", listener.Addr().String(), "public_url", cfg.PublicURL.String(), "replica", holder, "pools", len(cfg.Pools))
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
@@ -105,14 +106,19 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 }
 
 // Handler routes every endpoint of the control plane.
-func Handler(db *store.Store, agents *dispatch.Service, services *console.Services, guard *auth.Auth) http.Handler {
+func Handler(db *store.Store, agents *dispatch.Service, services *console.Services, guard *auth.Auth, limits Limits) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(freelanev1connect.NewAgentServiceHandler(agents))
-	mux.Handle(freelanev1connect.NewCapacityServiceHandler(services))
+	path, agentAPI := freelanev1connect.NewAgentServiceHandler(agents, connect.WithReadMaxBytes(maxRequestBytes))
+	mux.Handle(path, agentAPI)
+	mux.Handle(freelanev1connect.AgentServiceEnrollProcedure, guard.Limit(limits.Enroll, agentAPI))
+	small := connect.WithReadMaxBytes(maxConsoleMessage)
+	path, capacity := freelanev1connect.NewCapacityServiceHandler(services, small)
+	mux.Handle(path, guard.Limit(limits.Capacity, services.VerifyWorkflow(limits.CapacityRepo, capacity)))
 	for _, route := range []func() (string, http.Handler){
-		func() (string, http.Handler) { return freelanev1connect.NewFleetServiceHandler(services) },
-		func() (string, http.Handler) { return freelanev1connect.NewAgentsServiceHandler(services) },
-		func() (string, http.Handler) { return freelanev1connect.NewSessionServiceHandler(services) },
+		func() (string, http.Handler) { return freelanev1connect.NewFleetServiceHandler(services, small) },
+		func() (string, http.Handler) { return freelanev1connect.NewAgentsServiceHandler(services, small) },
+		func() (string, http.Handler) { return freelanev1connect.NewSessionServiceHandler(services, small) },
+		func() (string, http.Handler) { return freelanev1connect.NewAuditServiceHandler(services, small) },
 	} {
 		path, h := route()
 		mux.Handle(path, guard.Require(h))
@@ -126,12 +132,15 @@ func Handler(db *store.Store, agents *dispatch.Service, services *console.Servic
 		}
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	limited := http.MaxBytesHandler(mux, maxRequestBytes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
-		mux.ServeHTTP(w, r)
+		// Browsers ignore it over plain http, which only localhost may use.
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		limited.ServeHTTP(w, r)
 	})
 }
 

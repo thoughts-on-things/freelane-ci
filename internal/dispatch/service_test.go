@@ -117,6 +117,12 @@ func TestEnroll(t *testing.T) {
 	if resp.Msg.Name != "box" || !strings.HasPrefix(resp.Msg.Credential, token.Agent) {
 		t.Fatalf("enrolled %+v", resp.Msg)
 	}
+	events, err := f.store.ListAuditEvents(t.Context(), 0, 10)
+	must(t, err)
+	if len(events) != 1 || events[0].Action != store.AuditAgentEnrolled || events[0].Actor != "box" ||
+		events[0].Subject != "token from octocat" || events[0].IP != "127.0.0.1" {
+		t.Fatalf("audit = %+v, want box's enrollment from the test's address", events)
+	}
 	_, err = f.client.Enroll(t.Context(), connect.NewRequest(&freelanev1.EnrollRequest{Token: enrollment}))
 	if code(err) != connect.CodePermissionDenied {
 		t.Fatalf("reused token: %v, want PermissionDenied", err)

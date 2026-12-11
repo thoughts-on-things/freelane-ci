@@ -76,7 +76,9 @@ network or a tailnet with Tailscale Serve both work).
 | `FREELANE_GITHUB_CLIENT_ID`, `FREELANE_GITHUB_CLIENT_SECRET` | with `github` | The App's client ID and secret |
 | `FREELANE_GITHUB_ORG` | with `github` | Org whose members may sign in |
 | `FREELANE_GITHUB_TEAM` | no | Only members of this team slug may sign in |
-| `FREELANE_TRUSTED_PROXIES` | with `proxy` | Addresses or CIDRs of the web service, the only peers whose user the server takes |
+| `FREELANE_GITHUB_ADMIN_TEAM` | with `github`, or `FREELANE_ADMINS` | Members of this team slug are admins |
+| `FREELANE_ADMINS` | with `proxy`, or `FREELANE_GITHUB_ADMIN_TEAM` | GitHub logins, or proxy user names, of admins, comma-separated |
+| `FREELANE_TRUSTED_PROXIES` | yes | Addresses or CIDRs of the web service, the only peers whose user and client address the server takes |
 | `FREELANE_POOLS_FILE` | no | Pools file, default `/etc/freelane/pools.yaml` |
 | `FREELANE_POOLS_YAML` | no | The pools file's content, instead of a file |
 | `FREELANE_LISTEN` | no | Listen address, default `:8080` |
@@ -89,7 +91,8 @@ network or a tailnet with Tailscale Serve both work).
 | --- | --- | --- |
 | `FREELANE_SERVER_URL` | yes | Where it reaches the server, such as `http://server:8080` |
 | `FREELANE_LISTEN` | no | Listen address, default `:3000` |
-| `FREELANE_PROXY_USER_HEADER`, `FREELANE_TRUSTED_PROXIES` | with proxy sign-in | The header your sign-in proxy names the user in, and that proxy's addresses. The header is dropped from anyone else. |
+| `FREELANE_TRUSTED_PROXIES` | behind a reverse proxy | Addresses or CIDRs of your reverse or sign-in proxy, the only peers whose `X-Forwarded-For` and user header it takes |
+| `FREELANE_PROXY_USER_HEADER` | with proxy sign-in | The header your sign-in proxy names the user in. It is dropped from anyone else. |
 
 You can run more than one server replica against the same database. Each pool
 is listened to by one replica at a time under a lease, and another takes over

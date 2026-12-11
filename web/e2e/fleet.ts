@@ -174,3 +174,12 @@ export async function serveUnary(page: Page, method: string, body: unknown) {
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }),
   );
 }
+
+// signIn answers the session call as the control plane does for a GitHub user.
+export async function signIn(page: Page, admin: boolean) {
+  await serveUnary(page, "SessionService/GetSession", {
+    login: admin ? "octocat" : "mona",
+    signOutPath: "/auth/logout",
+    admin,
+  });
+}
