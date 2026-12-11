@@ -3,7 +3,8 @@ import { basename, dirname, extname, relative, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { CONFIG_SCHEMA_URL } from "./constants";
 import { migrateGitHubActionsWorkflowContent, sanitizeOutputName } from "./github-actions";
-import type { FreelaneConfig, JobConfig, ProviderConfig, RunnerArch, RunnerOs } from "./types";
+import { platformOfImage } from "./providers";
+import type { FreelaneConfig, JobConfig, ProviderConfig } from "./types";
 
 const SUPPORTED_PROVIDERS = ["github", "blacksmith"] as const;
 export type GitHubPlan = "public" | "free" | "pro" | "team" | "enterprise";
@@ -146,20 +147,10 @@ function configKey(path: string, id: string, workflows: DiscoveredWorkflow[]): s
 }
 
 function jobConfigFromRunner(runner: string): JobConfig | undefined {
-  const blacksmith = /^blacksmith-(\d+)vcpu-(ubuntu-(?:2204|2404)(-arm)?|windows-2025|macos-(?:latest|\d+))$/.exec(runner);
-  if (blacksmith) {
-    const platform = blacksmith[2];
-    return {
-      os: platform.startsWith("ubuntu") ? "linux" : platform.startsWith("windows") ? "windows" : "macos",
-      arch: platform.endsWith("-arm") || platform.startsWith("macos") ? "arm64" : "x64",
-      min_vcpu: Number(blacksmith[1])
-    };
-  }
-  const github = /^(ubuntu|windows|macos)-(?:latest|\d+(?:\.\d+)?)(-arm)?$/.exec(runner);
-  if (!github) return undefined;
-  const os: RunnerOs = github[1] === "ubuntu" ? "linux" : github[1] as RunnerOs;
-  const arch: RunnerArch = github[2] || os === "macos" ? "arm64" : "x64";
-  return { os, arch, min_vcpu: 2 };
+  const blacksmith = /^blacksmith-(\d+)vcpu-(.+)$/.exec(runner);
+  const platform = blacksmith ? platformOfImage("blacksmith", blacksmith[2]) : platformOfImage("github", runner);
+  if (!platform) return undefined;
+  return { ...platform, min_vcpu: blacksmith ? Number(blacksmith[1]) : 2 };
 }
 
 function normalizeProviders(values: string[] | undefined): string[] {

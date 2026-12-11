@@ -1,3 +1,4 @@
+import { archFor } from "./platform";
 import type { FreelaneConfig, JobConfig, ProviderConfig, RouteContext, RunnerOption } from "./types";
 
 type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{
@@ -28,7 +29,9 @@ export function selfHostedSkipReason(
   if (context.forkPullRequest) return "pull request from a fork";
   if (job.needs_docker) return "job needs Docker";
   if (provider.os && provider.os !== job.os) return `pool serves ${provider.os}`;
-  if ((provider.arch ?? "x64") !== (job.arch ?? "x64")) return `pool serves ${provider.arch ?? "x64"}`;
+  const poolArch = archFor(provider.os, provider.arch);
+  if (poolArch !== archFor(job.os, job.arch)) return `pool serves ${poolArch}`;
+  if (job.os_version !== undefined && provider.os_version !== job.os_version) return `pool doesn't serve ${job.os} ${job.os_version}`;
   if (provider.vcpu !== undefined && (job.min_vcpu ?? 0) > provider.vcpu) return `pool has ${provider.vcpu} vCPU`;
   if (selfHostedSlots(provider) <= 0) return "no free runner";
   return undefined;

@@ -68,6 +68,7 @@ function validateProvider(path, id, provider) {
   if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
     throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
   }
+  validateOsVersion(path, `providers.${id}`, provider.os_version);
   if (provider.freelane_url !== void 0 && !isHttpsUrl(provider.freelane_url)) {
     throw new Error(`${path}: providers.${id}.freelane_url must be an https:// URL`);
   }
@@ -90,9 +91,20 @@ function validateJob(path, id, job) {
   if (job.arch && !["x64", "arm64"].includes(job.arch)) {
     throw new Error(`${path}: jobs.${id}.arch must be x64 or arm64`);
   }
+  validateOsVersion(path, `jobs.${id}`, job.os_version);
+}
+function validateOsVersion(path, key, value) {
+  if (value !== void 0 && !(typeof value === "string" && /^\d+(\.\d+)?$/.test(value))) {
+    throw new Error(`${path}: ${key}.os_version must be a quoted version like "27" or "24.04"`);
+  }
 }
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// src/platform.ts
+function archFor(os, arch) {
+  return arch ?? (os === "macos" ? "arm64" : "x64");
 }
 
 // src/quota.ts
@@ -147,7 +159,9 @@ function selfHostedSkipReason(provider, job, context = {}) {
   if (context.forkPullRequest) return "pull request from a fork";
   if (job.needs_docker) return "job needs Docker";
   if (provider.os && provider.os !== job.os) return `pool serves ${provider.os}`;
-  if ((provider.arch ?? "x64") !== (job.arch ?? "x64")) return `pool serves ${provider.arch ?? "x64"}`;
+  const poolArch = archFor(provider.os, provider.arch);
+  if (poolArch !== archFor(job.os, job.arch)) return `pool serves ${poolArch}`;
+  if (job.os_version !== void 0 && provider.os_version !== job.os_version) return `pool doesn't serve ${job.os} ${job.os_version}`;
   if (provider.vcpu !== void 0 && (job.min_vcpu ?? 0) > provider.vcpu) return `pool has ${provider.vcpu} vCPU`;
   if (selfHostedSlots(provider) <= 0) return "no free runner";
   return void 0;
@@ -173,6 +187,7 @@ function consumeSelfHostedSlot(provider) {
 
 // src/providers.ts
 var VCPU_SIZES = [2, 4, 8, 16, 32];
+var MAC_VCPU_SIZES = [6, 12];
 var providerFactories = {
   github: githubRunner,
   blacksmith: blacksmithRunner,
@@ -184,78 +199,94 @@ function getRunnerOption(providerId, provider, job, context) {
   if (isSelfHosted(provider)) return selfHostedRunner(providerId, provider, job, context);
   if (provider.runner) {
     const vcpu = job.min_vcpu ?? 2;
-    return option(providerId, provider.runner, vcpu, priceFor(providerId, job.os, job.arch ?? "x64", vcpu), job, quotaUnitForProvider(provider));
+    return option(providerId, provider.runner, vcpu, priceFor(providerId, job, vcpu), job, quotaUnitForProvider(provider));
   }
   const factory = providerFactories[providerId];
   return factory?.(provider, job);
 }
-function githubRunner(_provider, job) {
-  const arch = job.arch ?? "x64";
-  const label = githubLabel(job.os, arch);
-  if (!label) return void 0;
-  return option("github", label, job.min_vcpu ?? 2, void 0, job, quotaUnitForProvider(_provider));
+var IMAGES = {
+  github: {
+    "linux-x64": { latest: "ubuntu-latest", versions: { "22.04": "ubuntu-22.04", "24.04": "ubuntu-24.04", "26.04": "ubuntu-26.04" } },
+    "linux-arm64": { latest: "ubuntu-24.04-arm", versions: { "22.04": "ubuntu-22.04-arm", "24.04": "ubuntu-24.04-arm", "26.04": "ubuntu-26.04-arm" } },
+    "windows-x64": { latest: "windows-latest", versions: { "2022": "windows-2022", "2025": "windows-2025" } },
+    "macos-arm64": { latest: "macos-latest", versions: { "15": "macos-15", "26": "macos-26", "27": "xcode-27" } },
+    "macos-x64": { latest: "macos-26-intel", versions: { "15": "macos-15-intel", "26": "macos-26-intel" } }
+  },
+  blacksmith: {
+    "linux-x64": { latest: "ubuntu-2404", versions: { "22.04": "ubuntu-2204", "24.04": "ubuntu-2404", "26.04": "ubuntu-2604" } },
+    "linux-arm64": { latest: "ubuntu-2404-arm", versions: { "22.04": "ubuntu-2204-arm", "24.04": "ubuntu-2404-arm", "26.04": "ubuntu-2604-arm" } },
+    "windows-x64": { latest: "windows-2025", versions: { "2025": "windows-2025" } },
+    "macos-arm64": { latest: "macos-latest", versions: { "15": "macos-15", "26": "macos-26", "27": "macos-27" } }
+  },
+  // Ubicloud puts the vCPU count first, so its images are label suffixes.
+  ubicloud: {
+    "linux-x64": { latest: "", versions: { "22.04": "-ubuntu-2204", "24.04": "-ubuntu-2404", "26.04": "-ubuntu-2604" } },
+    "linux-arm64": { latest: "-arm", versions: { "22.04": "-arm-ubuntu-2204", "24.04": "-arm-ubuntu-2404", "26.04": "-arm-ubuntu-2604" } }
+  },
+  warpbuild: {
+    "linux-x64": { latest: "ubuntu-latest-x64", versions: { "22.04": "ubuntu-2204-x64", "24.04": "ubuntu-2404-x64", "26.04": "ubuntu-2604-x64" } },
+    "linux-arm64": { latest: "ubuntu-latest-arm64", versions: { "24.04": "ubuntu-2404-arm64", "26.04": "ubuntu-2604-arm64" } },
+    "windows-x64": { latest: "windows-latest-x64", versions: { "2022": "windows-2022-x64", "2025": "windows-2025-x64" } },
+    "macos-arm64": { latest: "macos-latest-arm64", versions: { "15": "macos-15-arm64", "26": "macos-26-arm64" } }
+  },
+  namespace: {
+    "linux-x64": { latest: "ubuntu-24.04-amd64", versions: { "22.04": "ubuntu-22.04-amd64", "24.04": "ubuntu-24.04-amd64", "26.04": "ubuntu-26.04-amd64" } },
+    "linux-arm64": { latest: "ubuntu-24.04-arm64", versions: { "22.04": "ubuntu-22.04-arm64", "24.04": "ubuntu-24.04-arm64", "26.04": "ubuntu-26.04-arm64" } },
+    "windows-x64": { latest: "windows-2022-amd64", versions: { "2022": "windows-2022-amd64" } },
+    "macos-arm64": { latest: "macos-sequoia-arm64", versions: { "15": "macos-sequoia-arm64", "26": "macos-tahoe-arm64" } }
+  }
+};
+function imageFor(provider, job) {
+  const platform = IMAGES[provider][`${job.os}-${archFor(job.os, job.arch)}`];
+  if (!platform) return void 0;
+  return job.os_version === void 0 ? platform.latest : platform.versions[job.os_version];
+}
+function platformOfImage(provider, image) {
+  for (const [key, platform] of Object.entries(IMAGES[provider] ?? {})) {
+    const [os, arch] = key.split("-");
+    if (platform.latest === image) return { os, arch };
+    const version = Object.keys(platform.versions).find((candidate) => platform.versions[candidate] === image);
+    if (version) return { os, arch, os_version: version };
+  }
+  return void 0;
+}
+function githubRunner(provider, job) {
+  const image = imageFor("github", job);
+  if (image === void 0) return void 0;
+  return option("github", image, job.min_vcpu ?? 2, void 0, job, quotaUnitForProvider(provider));
 }
 function blacksmithRunner(provider, job) {
-  const arch = job.arch ?? "x64";
-  const vcpu = nearestVcpu(job.min_vcpu);
-  const quotaUnit = quotaUnitForProvider(provider);
-  if (job.os === "linux" && arch === "x64") {
-    return option("blacksmith", `blacksmith-${vcpu}vcpu-ubuntu-2404`, vcpu, priceFor("blacksmith", job.os, arch, vcpu), job, quotaUnit);
-  }
-  if (job.os === "linux" && arch === "arm64") {
-    return option("blacksmith", `blacksmith-${vcpu}vcpu-ubuntu-2404-arm`, vcpu, priceFor("blacksmith", job.os, arch, vcpu), job, quotaUnit);
-  }
-  if (job.os === "windows" && arch === "x64") {
-    return option("blacksmith", `blacksmith-${vcpu}vcpu-windows-2025`, vcpu, priceFor("blacksmith", job.os, arch, vcpu), job, quotaUnit);
-  }
-  if (job.os === "macos" && arch === "arm64") {
-    const macVcpu = job.min_vcpu && job.min_vcpu > 6 ? 12 : 6;
-    return option("blacksmith", `blacksmith-${macVcpu}vcpu-macos-15`, macVcpu, priceFor("blacksmith", job.os, arch, macVcpu), job, quotaUnit);
-  }
-  return void 0;
+  const image = imageFor("blacksmith", job);
+  if (image === void 0) return void 0;
+  const vcpu = nearestVcpu(job.min_vcpu, job.os === "macos" ? MAC_VCPU_SIZES : VCPU_SIZES);
+  return option("blacksmith", `blacksmith-${vcpu}vcpu-${image}`, vcpu, priceFor("blacksmith", job, vcpu), job, quotaUnitForProvider(provider));
 }
 function ubicloudRunner(provider, job) {
-  const arch = job.arch ?? "x64";
+  const image = imageFor("ubicloud", job);
+  if (image === void 0) return void 0;
   const vcpu = nearestVcpu(job.min_vcpu, [2, 4, 8, 16, 30]);
-  const quotaUnit = quotaUnitForProvider(provider);
-  if (job.os !== "linux") return void 0;
-  if (arch === "x64") {
-    return option("ubicloud", `ubicloud-standard-${vcpu}`, vcpu, priceFor("ubicloud", job.os, arch, vcpu), job, quotaUnit);
-  }
-  return option("ubicloud", `ubicloud-standard-${vcpu}-arm`, vcpu, priceFor("ubicloud", job.os, arch, vcpu), job, quotaUnit);
+  return option("ubicloud", `ubicloud-standard-${vcpu}${image}`, vcpu, priceFor("ubicloud", job, vcpu), job, quotaUnitForProvider(provider));
 }
 function warpbuildRunner(provider, job) {
-  const arch = job.arch ?? "x64";
-  const vcpu = nearestVcpu(job.min_vcpu);
-  const quotaUnit = quotaUnitForProvider(provider);
-  if (job.os === "linux") {
-    return option("warpbuild", `warp-ubuntu-latest-${arch}-${vcpu}x`, vcpu, priceFor("warpbuild", job.os, arch, vcpu), job, quotaUnit);
-  }
-  if (job.os === "windows" && arch === "x64") {
-    const winVcpu = nearestVcpu(job.min_vcpu, [4, 8, 16, 32]);
-    return option("warpbuild", `warp-windows-latest-x64-${winVcpu}x`, winVcpu, priceFor("warpbuild", job.os, arch, winVcpu), job, quotaUnit);
-  }
-  if (job.os === "macos" && arch === "arm64") {
-    const macVcpu = job.min_vcpu && job.min_vcpu > 6 ? 12 : 6;
-    return option("warpbuild", `warp-macos-latest-arm64-${macVcpu}x`, macVcpu, priceFor("warpbuild", job.os, arch, macVcpu), job, quotaUnit);
-  }
-  return void 0;
+  const image = imageFor("warpbuild", job);
+  if (image === void 0) return void 0;
+  const sizes = job.os === "macos" ? MAC_VCPU_SIZES : job.os === "windows" ? [4, 8, 16, 32] : VCPU_SIZES;
+  const vcpu = nearestVcpu(job.min_vcpu, sizes);
+  return option("warpbuild", `warp-${image}-${vcpu}x`, vcpu, priceFor("warpbuild", job, vcpu), job, quotaUnitForProvider(provider));
 }
 function namespaceRunner(provider, job) {
   if (provider.profile) {
     return option("namespace", `namespace-profile-${provider.profile}`, job.min_vcpu ?? 4, void 0, job, quotaUnitForProvider(provider));
   }
-  const arch = job.arch === "arm64" ? "arm64" : "amd64";
-  const os = namespaceOs(job.os);
-  if (!os) return void 0;
-  const sizes = job.os === "macos" ? [6, 12] : [2, 4, 8, 16, 32];
-  const vcpu = nearestVcpu(job.min_vcpu, sizes);
+  const image = imageFor("namespace", job);
+  if (image === void 0) return void 0;
+  const vcpu = nearestVcpu(job.min_vcpu, job.os === "macos" ? MAC_VCPU_SIZES : VCPU_SIZES);
   const memory = job.os === "macos" ? vcpu === 12 ? 28 : 14 : vcpu * 2;
-  return option("namespace", `nscloud-${os}-${arch}-${vcpu}x${memory}`, vcpu, void 0, job, quotaUnitForProvider(provider, "unit_minutes"));
+  return option("namespace", `nscloud-${image}-${vcpu}x${memory}`, vcpu, void 0, job, quotaUnitForProvider(provider, "unit_minutes"));
 }
 function option(provider, runner, vcpu, unitPriceUsd, job, quotaUnit) {
   const minutes = job.estimate_minutes ?? 10;
-  const quotaBurn = quotaUnit === "unlimited" ? 0 : quotaUnit === "usd" ? minutes * (unitPriceUsd ?? 0) : unitBurn(provider, job.os, job.arch ?? "x64", vcpu, minutes);
+  const quotaBurn = quotaUnit === "unlimited" ? 0 : quotaUnit === "usd" ? minutes * (unitPriceUsd ?? 0) : unitBurn(provider, job.os, archFor(job.os, job.arch), vcpu, minutes);
   return { provider, runner, vcpu, unitPriceUsd, quotaBurn, quotaUnit };
 }
 function unitBurn(provider, os, arch, vcpu, minutes) {
@@ -275,9 +306,9 @@ function platformMultiplier(os) {
   if (os === "macos") return 10;
   return 1;
 }
-function priceFor(provider, os, arch, vcpu) {
-  const base = basePriceFor(provider, os, arch);
-  return base === void 0 ? void 0 : base * vcpu / (os === "macos" ? 6 : 2);
+function priceFor(provider, job, vcpu) {
+  const base = basePriceFor(provider, job.os, archFor(job.os, job.arch));
+  return base === void 0 ? void 0 : base * vcpu / (job.os === "macos" ? 6 : 2);
 }
 function basePriceFor(provider, os, arch) {
   if (provider === "blacksmith") {
@@ -295,19 +326,6 @@ function basePriceFor(provider, os, arch) {
     if (os === "macos") return 0.08;
     return 4e-3;
   }
-  return void 0;
-}
-function githubLabel(os, arch) {
-  if (os === "linux" && arch === "x64") return "ubuntu-latest";
-  if (os === "linux" && arch === "arm64") return "ubuntu-24.04-arm";
-  if (os === "windows" && arch === "x64") return "windows-latest";
-  if (os === "macos") return "macos-latest";
-  return void 0;
-}
-function namespaceOs(os) {
-  if (os === "linux") return "ubuntu-24.04";
-  if (os === "windows") return "windows-2022";
-  if (os === "macos") return "macos-sequoia";
   return void 0;
 }
 function nearestVcpu(min = 2, sizes = VCPU_SIZES) {
@@ -849,6 +867,7 @@ var import_node_fs3 = require("fs");
 var import_node_path3 = require("path");
 var DEFAULT_DAYS = 30;
 var DEFAULT_LIMIT = 50;
+var MACOS_LABEL = /macos|xcode-/;
 async function collectGitHubUsage(options) {
   const repository = normalizeRepo(options.repo);
   const [owner, repo] = repository.split("/");
@@ -983,19 +1002,19 @@ function normalizeJobName(value) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 function platformForJob(job) {
-  return `${job.os}:${job.arch ?? "x64"}`;
+  return `${job.os}:${archFor(job.os, job.arch)}`;
 }
 function platformForLabels(labels) {
   const value = labels.join(" ").toLowerCase();
-  const os = /windows/.test(value) ? "windows" : /macos/.test(value) ? "macos" : /ubuntu|linux/.test(value) ? "linux" : void 0;
+  const os = /windows/.test(value) ? "windows" : MACOS_LABEL.test(value) ? "macos" : /ubuntu|linux/.test(value) ? "linux" : void 0;
   if (!os) return void 0;
-  const arch = /(?:arm64|ubuntu-(?:2204|2404|24\.04)-arm|ubuntu-\d+-arm)/.test(value) || os === "macos" ? "arm64" : "x64";
+  const arch = /(?:arm64|ubuntu-(?:2204|2404|24\.04)-arm|ubuntu-\d+-arm)/.test(value) || os === "macos" && !/intel/.test(value) ? "arm64" : "x64";
   return `${os}:${arch}`;
 }
 function quotaMinutes(job) {
   if (job.provider === "github") {
     const labels = job.labels.join(" ").toLowerCase();
-    const multiplier = labels.includes("windows") ? 2 : labels.includes("macos") ? 10 : 1;
+    const multiplier = labels.includes("windows") ? 2 : MACOS_LABEL.test(labels) ? 10 : 1;
     return roundQuota(job.durationMinutes * multiplier);
   }
   if (job.provider !== "blacksmith") return job.durationMinutes;
@@ -1062,7 +1081,7 @@ function normalizeRepo(repo) {
   return repo;
 }
 function isGitHubHostedLabel(label) {
-  return /^(ubuntu|windows|macos)-/.test(label.toLowerCase());
+  return /^(ubuntu|windows|macos|xcode)-/.test(label.toLowerCase());
 }
 
 // src/init.ts
@@ -1330,6 +1349,10 @@ var freelane_schema_default = {
         }
       ]
     },
+    os_version: {
+      type: "string",
+      pattern: "^[0-9]+(\\.[0-9]+)?$"
+    },
     provider: {
       type: "object",
       additionalProperties: false,
@@ -1393,6 +1416,10 @@ var freelane_schema_default = {
         },
         arch: {
           enum: ["x64", "arm64"]
+        },
+        os_version: {
+          description: "Self-hosted: OS version the pool runs. Jobs that set os_version route only to a pool with the same one.",
+          $ref: "#/$defs/os_version"
         },
         vcpu: {
           type: "number",
@@ -1459,7 +1486,12 @@ var freelane_schema_default = {
           enum: ["linux", "windows", "macos"]
         },
         arch: {
+          description: "Defaults to arm64 on macOS and x64 elsewhere.",
           enum: ["x64", "arm64"]
+        },
+        os_version: {
+          description: `OS image version the job needs, such as "27" (macOS), "24.04" (Ubuntu) or "2025" (Windows). Providers without it are skipped; unset uses each provider's latest image.`,
+          $ref: "#/$defs/os_version"
         },
         min_vcpu: {
           type: "number",
@@ -1665,20 +1697,10 @@ function configKey(path, id, workflows) {
   return `${sanitizeOutputName(stem)}-${id}`;
 }
 function jobConfigFromRunner(runner) {
-  const blacksmith = /^blacksmith-(\d+)vcpu-(ubuntu-(?:2204|2404)(-arm)?|windows-2025|macos-(?:latest|\d+))$/.exec(runner);
-  if (blacksmith) {
-    const platform = blacksmith[2];
-    return {
-      os: platform.startsWith("ubuntu") ? "linux" : platform.startsWith("windows") ? "windows" : "macos",
-      arch: platform.endsWith("-arm") || platform.startsWith("macos") ? "arm64" : "x64",
-      min_vcpu: Number(blacksmith[1])
-    };
-  }
-  const github = /^(ubuntu|windows|macos)-(?:latest|\d+(?:\.\d+)?)(-arm)?$/.exec(runner);
-  if (!github) return void 0;
-  const os = github[1] === "ubuntu" ? "linux" : github[1];
-  const arch = github[2] || os === "macos" ? "arm64" : "x64";
-  return { os, arch, min_vcpu: 2 };
+  const blacksmith = /^blacksmith-(\d+)vcpu-(.+)$/.exec(runner);
+  const platform = blacksmith ? platformOfImage("blacksmith", blacksmith[2]) : platformOfImage("github", runner);
+  if (!platform) return void 0;
+  return { ...platform, min_vcpu: blacksmith ? Number(blacksmith[1]) : 2 };
 }
 function normalizeProviders(values) {
   const providers2 = values?.length ? [...new Set(values.flatMap((value) => value.split(",")).filter(Boolean))] : [...SUPPORTED_PROVIDERS];

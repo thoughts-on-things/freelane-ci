@@ -40,6 +40,8 @@ export interface ProviderConfig {
     /** Self-hosted: platform the pool serves. */
     os?: RunnerOs;
     arch?: RunnerArch;
+    /** Self-hosted: OS version the pool runs. Jobs that pin os_version route only to a pool with the same one. */
+    os_version?: string;
     vcpu?: number;
     /** Self-hosted: slots assumed when live runner state is unavailable. */
     max_concurrency?: number;
@@ -58,7 +60,10 @@ export interface ProviderConfig {
 }
 export interface JobConfig {
     os: RunnerOs;
+    /** Defaults to arm64 on macOS and x64 elsewhere. */
     arch?: RunnerArch;
+    /** OS image version the job needs, e.g. "27" (macOS), "24.04" (Ubuntu), "2025" (Windows). Unset uses each provider's latest. */
+    os_version?: string;
     min_vcpu?: number;
     estimate_minutes?: number;
     providers?: string[];

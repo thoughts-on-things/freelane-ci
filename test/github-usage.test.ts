@@ -68,7 +68,8 @@ describe("inferProvider", () => {
     [["ubicloud-standard-2"], "ubicloud"],
     [["warp-ubuntu-latest-x64-2x"], "warpbuild"],
     [["nscloud-ubuntu-24.04-amd64-4x8"], "namespace"],
-    [["ubuntu-latest"], "github"]
+    [["ubuntu-latest"], "github"],
+    [["xcode-27"], "github"]
   ])("infers %s", (labels, provider) => {
     expect(inferProvider(labels)).toBe(provider);
   });

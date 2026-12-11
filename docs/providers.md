@@ -9,6 +9,37 @@ List supported adapters:
 freelane providers list
 ```
 
+## OS versions
+
+Without `os_version`, a job gets each provider's latest image (the labels
+below). Set `os_version` on a job when it needs a specific image, for example
+Xcode 27 on macOS 27:
+
+```yaml
+jobs:
+  ios:
+    os: macos
+    os_version: "27"
+    providers: [blacksmith, github]
+```
+
+Freelane then picks only providers that offer that version, so `paid` and
+fallback rules still apply. A provider without it is skipped, and the job fails
+to route when none has it.
+
+| `os_version` | GitHub | Blacksmith | Ubicloud | WarpBuild | Namespace |
+| --- | --- | --- | --- | --- | --- |
+| macOS `15` | `macos-15`, `macos-15-intel` | `macos-15` | | `macos-15` | `macos-sequoia` |
+| macOS `26` | `macos-26`, `macos-26-intel` | `macos-26` | | `macos-26` | `macos-tahoe` |
+| macOS `27` | `xcode-27` | `macos-27` | | | |
+| Ubuntu `22.04` | yes | yes | yes | x64 only | yes |
+| Ubuntu `24.04` | yes | yes | yes | yes | yes |
+| Ubuntu `26.04` | yes | yes | yes | yes | yes |
+| Windows `2022` | yes | | | yes | yes |
+| Windows `2025` | yes | yes | | yes | |
+
+macOS jobs default to `arch: arm64`. Only GitHub has Intel Macs (`arch: x64`).
+
 ## GitHub
 
 Default labels:
@@ -17,8 +48,13 @@ Default labels:
 - `ubuntu-24.04-arm`
 - `windows-latest`
 - `macos-latest`
+- `macos-26-intel` (`arch: x64`)
 
-Source: [GitHub-hosted runners reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+GitHub names its macOS 27 image after Xcode: `os_version: "27"` routes to
+`xcode-27`.
+
+Sources: [GitHub-hosted runners reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
+[Xcode 27 image](https://github.blog/changelog/2026-10-16-xcode-27-runner-image-generally-available/)
 
 Standard runners are free in public repositories. Private repositories include
 2,000 minutes per month on Free, 3,000 on Pro and Team, and 50,000 on
@@ -37,7 +73,8 @@ Generated labels include:
 - `blacksmith-2vcpu-ubuntu-2404`
 - `blacksmith-4vcpu-ubuntu-2404-arm`
 - `blacksmith-4vcpu-windows-2025`
-- `blacksmith-6vcpu-macos-15`
+- `blacksmith-6vcpu-macos-latest`
+- `blacksmith-12vcpu-macos-27` (`os_version: "27"`)
 
 Source: [Blacksmith instance types](https://docs.blacksmith.sh/blacksmith-runners/overview)
 
@@ -99,6 +136,8 @@ Generated labels include:
 - `nscloud-windows-2022-amd64-4x8`
 - `nscloud-macos-sequoia-arm64-6x14`
 
+Namespace names macOS images: Sequoia is `os_version: "15"`, Tahoe `"26"`.
+
 One Namespace unit minute is 1 vCPU with 2 GB of RAM for one minute. Windows
 consumes units at 2x and macOS at 10x. Built-in labels use 2 GB per vCPU on
 Linux and Windows.
@@ -130,6 +169,7 @@ providers:
     labels: [self-hosted, linux, x64, freelane-pool]
     os: linux
     arch: x64
+    os_version: "24.04" # optional; jobs that set os_version need a match
     vcpu: 2
     scope: org        # org runners; omit for repository runners
     owner: my-org     # defaults to the repository owner
@@ -147,6 +187,7 @@ The pool is skipped when:
 - the event is a pull request from a fork
 - the job sets `needs_docker: true`
 - the job's os, arch or `min_vcpu` doesn't fit the pool
+- the job sets `os_version` and the pool doesn't set the same one
 - no slot is free
 
 Freelane works out free slots when the action runs:
@@ -194,6 +235,11 @@ providers:
 
 For runners you manage yourself, see [Self-hosted runners](self-hosted-runners.md)
 for the runner image.
+
+Macs work the same way, with runners you register yourself: Freelane's agents
+run Linux containers only. Give the provider `os: macos`, `arch: arm64` and the
+`os_version` the Macs run, and pass `runners_token` so Freelane sees which are
+idle.
 
 Example: [examples/freelane-self-hosted.yml](../examples/freelane-self-hosted.yml)
 and [the routed workflow](../examples/github-actions/freelane-self-hosted.yml).
