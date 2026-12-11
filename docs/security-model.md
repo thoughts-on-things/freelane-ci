@@ -65,15 +65,72 @@ untrusted code next to it, so run agents only on machines meant for CI.
 
 Every dashboard screen and API call needs a [signed-in user](dashboard.md#sign-in):
 an org member checked through GitHub, or a user named by your authenticating
-proxy. Sessions are random tokens stored as hashes and last 12 hours. Calls
-that change something must come from the dashboard's origin. The web service
-drops the proxy's user header from untrusted peers, sends a strict Content
-Security Policy, and only links to GitHub runs whose repository and run ID it
-can validate, since job fields come from GitHub payloads.
+proxy. Viewers see everything; only admins enroll or revoke agents, read the
+audit log and sign everyone out. Sessions are random tokens stored as hashes,
+in a `__Host-` cookie, and last 12 hours, with membership and role confirmed
+with GitHub every 15 minutes. Calls that change something must come from the
+dashboard's origin. Both services send HSTS, and the web service a strict
+Content Security Policy. The web service drops the user and client address
+headers from untrusted peers, and only links to GitHub runs whose repository
+and run ID it can validate, since job fields come from GitHub payloads.
 
 The router reads a pool's free slots with the workflow's GitHub OIDC token.
-The server checks its signature, issuer and audience, answers only workflows
-of repositories the pool serves, and refuses public repositories.
+The server checks its signature, issuer and audience before reading the
+request, answers only workflows of repositories the pool serves, and refuses
+public repositories.
+
+Each control plane replica limits, in memory:
+
+| What | Limit |
+| --- | --- |
+| Sign-in steps (`/auth/*`), per client address | 10, then 1 every 6 s |
+| Dashboard API calls, per client address | 120, then 5 a second |
+| Dashboard API calls, per user | 60, then 2 a second |
+| Capacity reads, per client address and per repository | 60, then 1 a second |
+| Agent enrollments, per address | 10, then 1 every 6 s |
+
+IPv6 clients count per /64. Requests are capped at 1 MiB (dashboard and
+capacity messages at 64 KiB), headers must arrive within 10 seconds, the whole
+request within 30, and an answer within 60; streams only time out when a write
+stalls.
+
+### Threat model
+
+| Who | Can | Guarded by |
+| --- | --- | --- |
+| Anyone on the internet | Reach the web service | Sign-in on every API call, rate limits, request limits, no agent API on the public address |
+| Any GitHub workflow | Mint an OIDC token for your audience | Pool scope check, public repositories refused, per-repository limits; the answer is only a slot count |
+| A signed-in viewer | Read pools, agents, runners and job history | Viewer role: no enrollment, revocation or audit log |
+| An admin | Enroll machines that receive the org's jobs and secrets | Admin team or list you choose, audit log, membership rechecked |
+| A removed org member | Keep a session | Signed out within 15 minutes, or at once with sign-out-everyone |
+| A job on a runner | Run any code next to the agent | Single-use JIT config, no credentials or socket in the container, no `NET_RAW`, cache scoped to its job |
+| A stolen agent credential | Take that agent's runners and the jobs routed to them | Revoke the agent; credentials are stored only as hashes |
+
+Out of scope: a compromised control plane host or database (it holds the App
+key), and a machine you enrolled turning hostile (it sees its jobs' secrets;
+enroll only machines you control).
+
+### Behind a reverse proxy
+
+Put TLS in front of `freelane-web` and keep `freelane-server` on a private
+network. Each hop only trusts the one in front of it:
+
+1. Your reverse proxy (Caddy, nginx, Traefik, a load balancer) sets
+   `X-Forwarded-For`. Configure it to overwrite or append to the header, never
+   to pass a client's value through alone.
+2. `freelane-web` reads `X-Forwarded-For` only from the addresses in its
+   `FREELANE_TRUSTED_PROXIES`, walking it from the right and skipping trusted
+   hops, so the first untrusted address is the client. It logs a warning when
+   an untrusted peer sends the header. Without it, every user shares the
+   proxy's rate limit.
+3. It passes the client on in its own `Freelane-Client-IP` header, dropped from
+   everyone else, and `freelane-server` reads it only from the addresses in its
+   `FREELANE_TRUSTED_PROXIES`. List the web services alone, not a network that
+   the agents' TLS proxy shares, or anyone who reaches that proxy could name
+   any address.
+
+Agents reach the server directly, through their own TLS proxy, so enrollment
+limits count that proxy's address. Keep that address private.
 
 ### Actions cache
 

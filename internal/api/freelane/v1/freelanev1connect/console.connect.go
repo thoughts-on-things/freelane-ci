@@ -23,6 +23,8 @@ const _ = connect.IsAtLeastVersion1_13_0
 const (
 	// SessionServiceName is the fully-qualified name of the SessionService service.
 	SessionServiceName = "freelane.v1.SessionService"
+	// AuditServiceName is the fully-qualified name of the AuditService service.
+	AuditServiceName = "freelane.v1.AuditService"
 	// AgentsServiceName is the fully-qualified name of the AgentsService service.
 	AgentsServiceName = "freelane.v1.AgentsService"
 	// CapacityServiceName is the fully-qualified name of the CapacityService service.
@@ -40,6 +42,12 @@ const (
 	// SessionServiceGetSessionProcedure is the fully-qualified name of the SessionService's GetSession
 	// RPC.
 	SessionServiceGetSessionProcedure = "/freelane.v1.SessionService/GetSession"
+	// SessionServiceSignOutEveryoneProcedure is the fully-qualified name of the SessionService's
+	// SignOutEveryone RPC.
+	SessionServiceSignOutEveryoneProcedure = "/freelane.v1.SessionService/SignOutEveryone"
+	// AuditServiceListAuditEventsProcedure is the fully-qualified name of the AuditService's
+	// ListAuditEvents RPC.
+	AuditServiceListAuditEventsProcedure = "/freelane.v1.AuditService/ListAuditEvents"
 	// AgentsServiceCreateEnrollmentTokenProcedure is the fully-qualified name of the AgentsService's
 	// CreateEnrollmentToken RPC.
 	AgentsServiceCreateEnrollmentTokenProcedure = "/freelane.v1.AgentsService/CreateEnrollmentToken"
@@ -54,6 +62,9 @@ const (
 // SessionServiceClient is a client for the freelane.v1.SessionService service.
 type SessionServiceClient interface {
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
+	// Ends every GitHub sign-in, the caller's too. Admins only; a sign-in
+	// proxy keeps its own sessions, so with one this fails.
+	SignOutEveryone(context.Context, *connect.Request[v1.SignOutEveryoneRequest]) (*connect.Response[v1.SignOutEveryoneResponse], error)
 }
 
 // NewSessionServiceClient constructs a client for the freelane.v1.SessionService service. By
@@ -73,12 +84,19 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("GetSession")),
 			connect.WithClientOptions(opts...),
 		),
+		signOutEveryone: connect.NewClient[v1.SignOutEveryoneRequest, v1.SignOutEveryoneResponse](
+			httpClient,
+			baseURL+SessionServiceSignOutEveryoneProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("SignOutEveryone")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // sessionServiceClient implements SessionServiceClient.
 type sessionServiceClient struct {
-	getSession *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
+	getSession      *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
+	signOutEveryone *connect.Client[v1.SignOutEveryoneRequest, v1.SignOutEveryoneResponse]
 }
 
 // GetSession calls freelane.v1.SessionService.GetSession.
@@ -86,9 +104,17 @@ func (c *sessionServiceClient) GetSession(ctx context.Context, req *connect.Requ
 	return c.getSession.CallUnary(ctx, req)
 }
 
+// SignOutEveryone calls freelane.v1.SessionService.SignOutEveryone.
+func (c *sessionServiceClient) SignOutEveryone(ctx context.Context, req *connect.Request[v1.SignOutEveryoneRequest]) (*connect.Response[v1.SignOutEveryoneResponse], error) {
+	return c.signOutEveryone.CallUnary(ctx, req)
+}
+
 // SessionServiceHandler is an implementation of the freelane.v1.SessionService service.
 type SessionServiceHandler interface {
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
+	// Ends every GitHub sign-in, the caller's too. Admins only; a sign-in
+	// proxy keeps its own sessions, so with one this fails.
+	SignOutEveryone(context.Context, *connect.Request[v1.SignOutEveryoneRequest]) (*connect.Response[v1.SignOutEveryoneResponse], error)
 }
 
 // NewSessionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -104,10 +130,18 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("GetSession")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceSignOutEveryoneHandler := connect.NewUnaryHandler(
+		SessionServiceSignOutEveryoneProcedure,
+		svc.SignOutEveryone,
+		connect.WithSchema(sessionServiceMethods.ByName("SignOutEveryone")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/freelane.v1.SessionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionServiceGetSessionProcedure:
 			sessionServiceGetSessionHandler.ServeHTTP(w, r)
+		case SessionServiceSignOutEveryoneProcedure:
+			sessionServiceSignOutEveryoneHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -119,6 +153,80 @@ type UnimplementedSessionServiceHandler struct{}
 
 func (UnimplementedSessionServiceHandler) GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.SessionService.GetSession is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) SignOutEveryone(context.Context, *connect.Request[v1.SignOutEveryoneRequest]) (*connect.Response[v1.SignOutEveryoneResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.SessionService.SignOutEveryone is not implemented"))
+}
+
+// AuditServiceClient is a client for the freelane.v1.AuditService service.
+type AuditServiceClient interface {
+	ListAuditEvents(context.Context, *connect.Request[v1.ListAuditEventsRequest]) (*connect.Response[v1.ListAuditEventsResponse], error)
+}
+
+// NewAuditServiceClient constructs a client for the freelane.v1.AuditService service. By default,
+// it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and
+// sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC()
+// or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewAuditServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) AuditServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	auditServiceMethods := v1.File_freelane_v1_console_proto.Services().ByName("AuditService").Methods()
+	return &auditServiceClient{
+		listAuditEvents: connect.NewClient[v1.ListAuditEventsRequest, v1.ListAuditEventsResponse](
+			httpClient,
+			baseURL+AuditServiceListAuditEventsProcedure,
+			connect.WithSchema(auditServiceMethods.ByName("ListAuditEvents")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// auditServiceClient implements AuditServiceClient.
+type auditServiceClient struct {
+	listAuditEvents *connect.Client[v1.ListAuditEventsRequest, v1.ListAuditEventsResponse]
+}
+
+// ListAuditEvents calls freelane.v1.AuditService.ListAuditEvents.
+func (c *auditServiceClient) ListAuditEvents(ctx context.Context, req *connect.Request[v1.ListAuditEventsRequest]) (*connect.Response[v1.ListAuditEventsResponse], error) {
+	return c.listAuditEvents.CallUnary(ctx, req)
+}
+
+// AuditServiceHandler is an implementation of the freelane.v1.AuditService service.
+type AuditServiceHandler interface {
+	ListAuditEvents(context.Context, *connect.Request[v1.ListAuditEventsRequest]) (*connect.Response[v1.ListAuditEventsResponse], error)
+}
+
+// NewAuditServiceHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewAuditServiceHandler(svc AuditServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	auditServiceMethods := v1.File_freelane_v1_console_proto.Services().ByName("AuditService").Methods()
+	auditServiceListAuditEventsHandler := connect.NewUnaryHandler(
+		AuditServiceListAuditEventsProcedure,
+		svc.ListAuditEvents,
+		connect.WithSchema(auditServiceMethods.ByName("ListAuditEvents")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/freelane.v1.AuditService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case AuditServiceListAuditEventsProcedure:
+			auditServiceListAuditEventsHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedAuditServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedAuditServiceHandler struct{}
+
+func (UnimplementedAuditServiceHandler) ListAuditEvents(context.Context, *connect.Request[v1.ListAuditEventsRequest]) (*connect.Response[v1.ListAuditEventsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AuditService.ListAuditEvents is not implemented"))
 }
 
 // AgentsServiceClient is a client for the freelane.v1.AgentsService service.

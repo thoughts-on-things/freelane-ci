@@ -28,6 +28,11 @@ export interface Config {
 // pass a forged one on.
 export const userHeader = "freelane-user";
 
+// clientIPHeader carries the client's address to the control plane, which
+// keys its rate limits on it and reads it only from this service
+// (auth.ClientIPHeader in Go). Like userHeader, it is always dropped from clients.
+export const clientIPHeader = "freelane-client-ip";
+
 // The dashboard's services, sign-in, and the router's capacity reads go
 // through: this is the deployment's one public address, and the router's
 // OIDC tokens name it. Agents talk to the control plane directly.
@@ -64,6 +69,8 @@ const types: Record<string, string> = {
 };
 
 const securityHeaders = {
+  // Browsers ignore it over plain http, which only localhost should use.
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
   "content-security-policy":
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -71,28 +78,80 @@ const securityHeaders = {
   "referrer-policy": "no-referrer",
 };
 
+const unmapped = (address: string) =>
+  address.startsWith("::ffff:") && isIP(address.slice(7)) === 4 ? address.slice(7) : address;
+
+const peer = (req: IncomingMessage) => unmapped(req.socket.remoteAddress ?? "");
+
+// Timeouts in milliseconds for the public side: a request's headers, and the
+// whole request, must arrive in time, checked every checkEvery, so slow
+// clients can't hold connections. Responses, such as the fleet's stream, may last.
+export const timeouts = { headers: 10_000, request: 30_000, keepAlive: 5_000, checkEvery: 1_000 };
+
+export function createServer(cfg: Config, t = timeouts): http.Server {
+  const server = http.createServer(
+    {
+      connectionsCheckingInterval: t.checkEvery,
+      headersTimeout: t.headers,
+      requestTimeout: t.request,
+    },
+    createHandler(cfg),
+  );
+  server.keepAliveTimeout = t.keepAlive;
+  return server;
+}
+
 export function createHandler(cfg: Config) {
   const send = cfg.upstream.protocol === "https:" ? https.request : http.request;
 
   function forwardHeaders(req: IncomingMessage): IncomingHttpHeaders {
     const headers: IncomingHttpHeaders = {};
     for (const [name, value] of Object.entries(req.headers)) {
-      if (!hopByHop.has(name) && name !== userHeader) headers[name] = value;
+      if (!hopByHop.has(name) && name !== userHeader && name !== clientIPHeader) {
+        headers[name] = value;
+      }
     }
     if (cfg.proxyHeader) {
       const user = req.headers[cfg.proxyHeader];
       delete headers[cfg.proxyHeader];
-      if (typeof user === "string" && trusted(req)) headers[userHeader] = user;
+      if (typeof user === "string" && trusted(peer(req))) headers[userHeader] = user;
     }
+    const client = clientIP(req);
+    if (client) headers[clientIPHeader] = client;
     headers.host = cfg.upstream.host;
     return headers;
   }
 
-  function trusted(req: IncomingMessage): boolean {
-    const address = req.socket.remoteAddress ?? "";
-    const mapped = address.startsWith("::ffff:") ? address.slice(7) : address;
-    const family = isIP(mapped);
-    return family !== 0 && cfg.trustedProxies.check(mapped, family === 6 ? "ipv6" : "ipv4");
+  function trusted(address: string): boolean {
+    const family = isIP(address);
+    return family !== 0 && cfg.trustedProxies.check(address, family === 6 ? "ipv6" : "ipv4");
+  }
+
+  // clientIP is the address a request came from. A trusted proxy's
+  // X-Forwarded-For is read from the right, skipping trusted hops: the first
+  // address no trusted proxy is at is the client, and anything left of it
+  // could be forged.
+  let warned = false;
+  function clientIP(req: IncomingMessage): string {
+    let address = peer(req);
+    const forwarded = [req.headers["x-forwarded-for"] ?? []].flat().join(",");
+    if (!trusted(address)) {
+      if (forwarded && !warned) {
+        warned = true;
+        console.warn(
+          `ignoring X-Forwarded-For from ${address}, which FREELANE_TRUSTED_PROXIES doesn't list. ` +
+            "If it is your reverse proxy, list it, or every user shares its rate limit.",
+        );
+      }
+      return address;
+    }
+    const hops = forwarded.split(",").map((hop) => unmapped(hop.trim()));
+    for (const hop of hops.reverse()) {
+      if (isIP(hop) === 0) break;
+      address = hop;
+      if (!trusted(hop)) break;
+    }
+    return address;
   }
 
   // proxy forwards to the control plane's own origin. The target is built

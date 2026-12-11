@@ -38,6 +38,8 @@ func env(overrides map[string]string) func(string) string {
 		"FREELANE_GITHUB_CLIENT_ID":     "id",
 		"FREELANE_GITHUB_CLIENT_SECRET": "secret",
 		"FREELANE_GITHUB_ORG":           "my-org",
+		"FREELANE_GITHUB_ADMIN_TEAM":    "ci-admins",
+		"FREELANE_TRUSTED_PROXIES":      "172.30.0.0/24",
 		"FREELANE_POOLS_YAML":           pools,
 	}
 	for k, v := range overrides {
@@ -55,7 +57,8 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.PublicURL.String() != "https://ci.example.com" || cfg.Listen != ":8080" || cfg.JobRetention.Hours() != 90*24 || cfg.Cache.Bucket != "" {
+	if cfg.PublicURL.String() != "https://ci.example.com" || cfg.Listen != ":8080" || cfg.JobRetention.Hours() != 90*24 || cfg.Cache.Bucket != "" ||
+		cfg.GitHubAdminTeam != "ci-admins" || len(cfg.TrustedProxies) != 1 {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 	want := []store.Pool{
@@ -94,14 +97,15 @@ func TestExamplePoolsFileLoads(t *testing.T) {
 
 func TestLoadProxyAndCache(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
-		"FREELANE_AUTH": "proxy", "FREELANE_TRUSTED_PROXIES": "10.0.0.1/8, fd7a::/48",
+		"FREELANE_AUTH": "proxy", "FREELANE_TRUSTED_PROXIES": "10.0.0.1/8, fd7a::/48 192.0.2.4", "FREELANE_ADMINS": "alice@example.com,bob@example.com",
 		"FREELANE_CACHE_S3_ENDPOINT": "https://r2.example.com", "FREELANE_CACHE_S3_BUCKET": "ci", "FREELANE_CACHE_S3_ACCESS_KEY_ID": "a",
 		"FREELANE_CACHE_S3_SECRET_ACCESS_KEY": "s", "FREELANE_CACHE_MAX_SIZE": "20g",
 	}), noFile, version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0].String() != "10.0.0.0/8" || cfg.Cache.Region != "auto" || cfg.CachePrefix != "freelane/" || cfg.CacheMaxSize != 20<<30 {
+	if len(cfg.TrustedProxies) != 3 || cfg.TrustedProxies[0].String() != "10.0.0.0/8" || cfg.TrustedProxies[2].String() != "192.0.2.4/32" ||
+		!reflect.DeepEqual(cfg.Admins, []string{"alice@example.com", "bob@example.com"}) || cfg.Cache.Region != "auto" || cfg.CachePrefix != "freelane/" || cfg.CacheMaxSize != 20<<30 {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }
@@ -111,19 +115,22 @@ func TestLoadRejects(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"no database":          {map[string]string{"FREELANE_DATABASE_URL": ""}, "FREELANE_DATABASE_URL"},
-		"plain http":           {map[string]string{"FREELANE_PUBLIC_URL": "http://ci.example.com"}, "https"},
-		"public URL with path": {map[string]string{"FREELANE_PUBLIC_URL": "https://example.com/ci"}, "FREELANE_PUBLIC_URL"},
-		"no auth":              {map[string]string{"FREELANE_AUTH": ""}, "FREELANE_AUTH"},
-		"github without org":   {map[string]string{"FREELANE_GITHUB_ORG": ""}, "FREELANE_GITHUB_ORG"},
-		"proxy without CIDRs":  {map[string]string{"FREELANE_AUTH": "proxy"}, "FREELANE_TRUSTED_PROXIES"},
-		"half a cache":         {map[string]string{"FREELANE_CACHE_S3_BUCKET": "ci"}, "FREELANE_CACHE_S3_ENDPOINT"},
-		"unknown pool field":   {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    max_runners: 1\n    maxrunners: 2\n"}, "maxrunners"},
-		"no pools":             {map[string]string{"FREELANE_POOLS_YAML": "pools: {}\n"}, "at least one pool"},
-		"bad pool name":        {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  Bad_Name:\n    scope: o\n    max_runners: 1\n"}, "Bad_Name"},
-		"bad arch":             {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    arch: x86\n    max_runners: 1\n"}, "arch"},
-		"min above max":        {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    min_runners: 2\n    max_runners: 1\n"}, "max_runners"},
-		"bad memory":           {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    memory: lots\n    max_runners: 1\n"}, "memory"},
+		"no database":           {map[string]string{"FREELANE_DATABASE_URL": ""}, "FREELANE_DATABASE_URL"},
+		"plain http":            {map[string]string{"FREELANE_PUBLIC_URL": "http://ci.example.com"}, "https"},
+		"public URL with path":  {map[string]string{"FREELANE_PUBLIC_URL": "https://example.com/ci"}, "FREELANE_PUBLIC_URL"},
+		"no auth":               {map[string]string{"FREELANE_AUTH": ""}, "FREELANE_AUTH"},
+		"github without org":    {map[string]string{"FREELANE_GITHUB_ORG": ""}, "FREELANE_GITHUB_ORG"},
+		"no trusted proxies":    {map[string]string{"FREELANE_TRUSTED_PROXIES": ""}, "FREELANE_TRUSTED_PROXIES"},
+		"bad trusted proxy":     {map[string]string{"FREELANE_TRUSTED_PROXIES": "web"}, "FREELANE_TRUSTED_PROXIES"},
+		"github without admins": {map[string]string{"FREELANE_GITHUB_ADMIN_TEAM": ""}, "FREELANE_ADMINS"},
+		"proxy without admins":  {map[string]string{"FREELANE_AUTH": "proxy"}, "FREELANE_ADMINS"},
+		"half a cache":          {map[string]string{"FREELANE_CACHE_S3_BUCKET": "ci"}, "FREELANE_CACHE_S3_ENDPOINT"},
+		"unknown pool field":    {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    max_runners: 1\n    maxrunners: 2\n"}, "maxrunners"},
+		"no pools":              {map[string]string{"FREELANE_POOLS_YAML": "pools: {}\n"}, "at least one pool"},
+		"bad pool name":         {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  Bad_Name:\n    scope: o\n    max_runners: 1\n"}, "Bad_Name"},
+		"bad arch":              {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    arch: x86\n    max_runners: 1\n"}, "arch"},
+		"min above max":         {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    min_runners: 2\n    max_runners: 1\n"}, "max_runners"},
+		"bad memory":            {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    memory: lots\n    max_runners: 1\n"}, "memory"},
 	}
 	for name, c := range cases {
 		_, err := Load(env(c.env), noFile, version)

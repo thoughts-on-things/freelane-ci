@@ -6,7 +6,14 @@ import { BlockList } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type Config, createHandler, loadConfig, userHeader } from "./proxy.ts";
+import {
+  type Config,
+  clientIPHeader,
+  createHandler,
+  createServer,
+  loadConfig,
+  userHeader,
+} from "./proxy.ts";
 
 const servers: http.Server[] = [];
 afterEach(() => {
@@ -25,6 +32,12 @@ interface Seen {
   url?: string;
   headers?: http.IncomingHttpHeaders;
   body?: string;
+}
+
+function loopback() {
+  const trusted = new BlockList();
+  trusted.addSubnet("127.0.0.0", 8, "ipv4");
+  return trusted;
 }
 
 async function fixture(options: Partial<Config> = {}) {
@@ -166,9 +179,7 @@ describe("proxy", () => {
   });
 
   it("drops a forged user header when proxy sign-in is off", async () => {
-    const trusted = new BlockList();
-    trusted.addSubnet("127.0.0.0", 8, "ipv4");
-    const { web, seen } = await fixture({ trustedProxies: trusted });
+    const { web, seen } = await fixture({ trustedProxies: loopback() });
     await fetch(`${web}/freelane.v1.SessionService/GetSession`, {
       method: "POST",
       headers: { [userHeader]: "mallory" },
@@ -178,9 +189,7 @@ describe("proxy", () => {
   });
 
   it("passes a trusted proxy's user on in its own header", async () => {
-    const trusted = new BlockList();
-    trusted.addSubnet("127.0.0.0", 8, "ipv4");
-    const { web, seen } = await fixture({ proxyHeader: "x-user", trustedProxies: trusted });
+    const { web, seen } = await fixture({ proxyHeader: "x-user", trustedProxies: loopback() });
     await fetch(`${web}/freelane.v1.SessionService/GetSession`, {
       method: "POST",
       headers: { "x-user": "alice", [userHeader]: "mallory" },
@@ -188,6 +197,74 @@ describe("proxy", () => {
     });
     expect(seen.headers?.[userHeader]).toBe("alice");
     expect(seen.headers?.["x-user"]).toBeUndefined();
+  });
+
+  it("names the client to the control plane, and drops a forged name", async () => {
+    const { web, seen } = await fixture();
+    await fetch(`${web}/freelane.v1.SessionService/GetSession`, {
+      method: "POST",
+      headers: { [clientIPHeader]: "203.0.113.66", "x-forwarded-for": "203.0.113.77" },
+      body: "{}",
+    });
+    // The peer is untrusted, so its X-Forwarded-For is ignored too.
+    expect(seen.headers?.[clientIPHeader]).toBe("127.0.0.1");
+  });
+
+  it.each([
+    ["the address left of the trusted proxy", "203.0.113.9", "203.0.113.9"],
+    ["the first untrusted hop from the right", "198.51.100.1, 203.0.113.9", "203.0.113.9"],
+    ["past trusted hops", "203.0.113.9, 127.0.0.5", "203.0.113.9"],
+    ["the last good hop before a malformed one", "garbage, 203.0.113.9", "203.0.113.9"],
+    ["the proxy when nothing is forwarded", "", "127.0.0.1"],
+  ])("takes %s from a trusted proxy", async (_name, forwarded, want) => {
+    const { web, seen } = await fixture({ trustedProxies: loopback() });
+    await fetch(`${web}/freelane.v1.SessionService/GetSession`, {
+      method: "POST",
+      headers: forwarded ? { "x-forwarded-for": forwarded } : {},
+      body: "{}",
+    });
+    expect(seen.headers?.[clientIPHeader]).toBe(want);
+  });
+
+  it("sends HSTS", async () => {
+    const { web } = await fixture();
+    expect((await fetch(`${web}/`)).headers.get("strict-transport-security")).toContain("max-age");
+  });
+
+  it("keeps a stream open past the request timeout, but cuts a trickled request", async () => {
+    const upstream = await listen((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(200);
+        const timer = setInterval(() => res.write("."), 100);
+        setTimeout(() => {
+          clearInterval(timer);
+          res.end();
+        }, 1_200);
+      });
+    });
+    const server = createServer(
+      { upstream: new URL(upstream), dist: "/nonexistent", trustedProxies: new BlockList() },
+      { headers: 300, request: 400, keepAlive: 100, checkEvery: 100 },
+    );
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const web = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const stream = await fetch(`${web}/freelane.v1.FleetService/Watch`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect((await stream.text()).length).toBeGreaterThanOrEqual(10);
+
+    const trickled = await new Promise<number | string>((resolve) => {
+      const req = http.request(`${web}/freelane.v1.FleetService/Watch`, { method: "POST" });
+      req.on("response", (res) => resolve(res.statusCode ?? 0));
+      req.on("error", (e) => resolve(e.message));
+      req.write("{");
+      // never finished
+    });
+    expect(trickled).not.toBe(200);
   });
 
   it("answers in Connect's format when the control plane is down", async () => {

@@ -34,6 +34,11 @@ services:
       FREELANE_GITHUB_CLIENT_ID: ${FREELANE_GITHUB_CLIENT_ID}
       FREELANE_GITHUB_CLIENT_SECRET: ${FREELANE_GITHUB_CLIENT_SECRET}
       FREELANE_GITHUB_ORG: my-org
+      # Members of this team may enroll and revoke agents; everyone else in the org only views.
+      FREELANE_GITHUB_ADMIN_TEAM: ci-admins
+      # The web service's address, below: the only peer whose user and client address the server
+      # believes. Not the whole network: agents' TLS proxy reaches the server through it too.
+      FREELANE_TRUSTED_PROXIES: 172.30.0.10
       # The actions cache. Leave these out to run without one.
       FREELANE_CACHE_S3_ENDPOINT: https://s3.example.com
       FREELANE_CACHE_S3_BUCKET: freelane-cache
@@ -52,9 +57,22 @@ services:
     depends_on: [server]
     environment:
       FREELANE_SERVER_URL: http://server:8080
+      # Your TLS proxy on this host reaches web through the network's gateway. Trusting it lets its
+      # X-Forwarded-For name each client; without it, every user shares one rate limit.
+      FREELANE_TRUSTED_PROXIES: 172.30.0.1
+    networks:
+      default:
+        ipv4_address: 172.30.0.10
     # Your TLS proxy forwards https://ci.example.com here.
     ports:
       - 127.0.0.1:3000:3000
+
+# A fixed subnet, so FREELANE_TRUSTED_PROXIES can name each hop.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
 
 volumes:
   postgres:

@@ -1,8 +1,11 @@
 import { createContext, useContext } from "react";
+import type { GetSessionResponse } from "./gen/freelane/v1/console_pb";
 import type { Fleet } from "./gen/freelane/v1/fleet_pb";
 
 export interface Live {
   fleet: Fleet;
+  // Who is signed in, once known. Only admins see controls that change things.
+  session?: GetSessionResponse;
   // The control plane's time now, in milliseconds, ticking every second.
   now: number;
   openPalette: () => void;

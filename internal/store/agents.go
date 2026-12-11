@@ -72,11 +72,11 @@ func (s *Store) CreateEnrollmentToken(ctx context.Context, tokenHash []byte, nam
 
 // Enroll spends an unexpired enrollment token and creates its agent with the
 // credential hash. An unknown, used or expired token is ErrNotFound.
-func (s *Store) Enroll(ctx context.Context, tokenHash, credentialHash []byte, now time.Time) (Agent, error) {
+func (s *Store) Enroll(ctx context.Context, tokenHash, credentialHash []byte, ip string, now time.Time) (Agent, error) {
 	var agent Agent
 	err := s.tx(ctx, func(tx pgx.Tx) error {
-		var name string
-		err := tx.QueryRow(ctx, "DELETE FROM enrollment_tokens WHERE token_hash = $1 AND expires_at > $2 RETURNING name", tokenHash, now).Scan(&name)
+		var name, createdBy string
+		err := tx.QueryRow(ctx, "DELETE FROM enrollment_tokens WHERE token_hash = $1 AND expires_at > $2 RETURNING name, created_by", tokenHash, now).Scan(&name, &createdBy)
 		if err == pgx.ErrNoRows {
 			return fmt.Errorf("enrollment token: %w", ErrNotFound)
 		}
@@ -95,6 +95,9 @@ func (s *Store) Enroll(ctx context.Context, tokenHash, credentialHash []byte, no
 		}
 		if err != nil {
 			return fmt.Errorf("creating agent %s: %w", name, err)
+		}
+		if err := addAuditEvent(ctx, tx, AuditEvent{At: now, Actor: name, Action: AuditAgentEnrolled, Subject: "token from " + createdBy, IP: ip}); err != nil {
+			return err
 		}
 		return notify(ctx, tx, fleetTopic)
 	})
@@ -161,9 +164,10 @@ func (s *Store) ListAgents(ctx context.Context) ([]Agent, error) {
 	return agents, nil
 }
 
-// DeleteAgent removes an agent and its runners' rows, returning those runners
-// so the caller can deregister them.
-func (s *Store) DeleteAgent(ctx context.Context, id string, now time.Time) ([]Runner, error) {
+// DeleteAgent removes an agent and its runners' rows, returning its name and
+// those runners so the caller can deregister them.
+func (s *Store) DeleteAgent(ctx context.Context, id string, now time.Time) (string, []Runner, error) {
+	var name string
 	var runners []Runner
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT "+runnerColumns+" FROM runners WHERE agent_id = $1", id)
@@ -173,19 +177,19 @@ func (s *Store) DeleteAgent(ctx context.Context, id string, now time.Time) ([]Ru
 		if runners, err = pgx.CollectRows(rows, collectRunner); err != nil {
 			return fmt.Errorf("listing agent runners: %w", err)
 		}
-		tag, err := tx.Exec(ctx, "DELETE FROM agents WHERE id = $1", id)
+		err = tx.QueryRow(ctx, "DELETE FROM agents WHERE id = $1 RETURNING name", id).Scan(&name)
+		if err == pgx.ErrNoRows {
+			return fmt.Errorf("agent %s: %w", id, ErrNotFound)
+		}
 		if err != nil {
 			return fmt.Errorf("deleting agent: %w", err)
-		}
-		if tag.RowsAffected() == 0 {
-			return fmt.Errorf("agent %s: %w", id, ErrNotFound)
 		}
 		if err := closeJobs(ctx, tx, runners, now); err != nil {
 			return err
 		}
 		return notify(ctx, tx, fleetTopic, agentTopic(id))
 	})
-	return runners, err
+	return name, runners, err
 }
 
 // OfflineAfter is how long an agent may go without reporting, three missed

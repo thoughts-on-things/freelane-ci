@@ -6,9 +6,13 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1";
 
-// SessionService tells the dashboard who is signed in.
+// SessionService tells the dashboard who is signed in, and lets admins end
+// every sign-in.
 service SessionService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {}
+  // Ends every GitHub sign-in, the caller's too. Admins only; a sign-in
+  // proxy keeps its own sessions, so with one this fails.
+  rpc SignOutEveryone(SignOutEveryoneRequest) returns (SignOutEveryoneResponse) {}
 }
 
 message GetSessionRequest {}
@@ -18,9 +22,52 @@ message GetSessionResponse {
   string login = 1;
   // Where the dashboard links to sign out. Empty when a proxy signs users in.
   string sign_out_path = 2;
+  // Admins may enroll and revoke agents, read the audit log and sign
+  // everyone out; everyone else only views.
+  bool admin = 3;
 }
 
-// AgentsService enrolls and revokes agents. Every call needs a signed-in user.
+message SignOutEveryoneRequest {}
+
+message SignOutEveryoneResponse {
+  // How many sign-ins ended.
+  int64 ended = 1;
+}
+
+// AuditService reads the audit log: sign-ins, sign-outs, enrollments and
+// revocations. Admins only.
+service AuditService {
+  rpc ListAuditEvents(ListAuditEventsRequest) returns (ListAuditEventsResponse) {}
+}
+
+message ListAuditEventsRequest {
+  // At most 200; 0 means 200.
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListAuditEventsResponse {
+  // Newest first.
+  repeated AuditEvent events = 1;
+  string next_page_token = 2;
+}
+
+message AuditEvent {
+  int64 id = 1;
+  google.protobuf.Timestamp at = 2;
+  // The user or agent that acted.
+  string actor = 3;
+  // One of signed_in, sign_in_refused, signed_out, membership_lost,
+  // signed_out_everyone, enrollment_token_created, agent_enrolled and
+  // agent_revoked.
+  string action = 4;
+  // What it acted on, such as an agent's name.
+  string subject = 5;
+  // The client's address, when known.
+  string ip = 6;
+}
+
+// AgentsService enrolls and revokes agents. Every call needs a signed-in admin.
 service AgentsService {
   rpc CreateEnrollmentToken(CreateEnrollmentTokenRequest) returns (CreateEnrollmentTokenResponse) {}
   rpc RevokeAgent(RevokeAgentRequest) returns (RevokeAgentResponse) {}

@@ -51,7 +51,12 @@ type Config struct {
 	GitHubClientSecret string
 	GitHubOrg          string
 	GitHubTeam         string
-	// Proxy sign-in, when Auth is "proxy": the web services' addresses.
+	// GitHubAdminTeam's members are admins, with GitHub sign-in.
+	GitHubAdminTeam string
+	// Admins are more admins' logins, or proxy user names.
+	Admins []string
+	// TrustedProxies are the web services' addresses: only they may name
+	// the user (proxy sign-in) and the client's address.
 	TrustedProxies []netip.Prefix
 
 	// Cache is zero when the control plane serves no cache.
@@ -117,24 +122,38 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error), ver
 		cfg.PublicURL = public
 	}
 
+	// Without the web service's addresses, every request through it would
+	// share one client address, and so one rate limit.
+	for _, cidr := range strings.FieldsFunc(getenv("FREELANE_TRUSTED_PROXIES"), isSeparator) {
+		prefix, err := netip.ParsePrefix(cidr)
+		if addr, addrErr := netip.ParseAddr(cidr); addrErr == nil {
+			prefix, err = addr.Prefix(addr.BitLen())
+		}
+		if err != nil {
+			fail("FREELANE_TRUSTED_PROXIES must list the web service's addresses or CIDRs such as 10.0.0.0/8, got %q", cidr)
+			continue
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, prefix.Masked())
+	}
+	if len(cfg.TrustedProxies) == 0 {
+		fail("set FREELANE_TRUSTED_PROXIES to the web service's addresses or CIDRs, such as 172.30.0.0/24")
+	}
+	cfg.Admins = strings.FieldsFunc(getenv("FREELANE_ADMINS"), isSeparator)
+
 	switch cfg.Auth {
 	case "github":
 		cfg.GitHubClientID, cfg.GitHubClientSecret = getenv("FREELANE_GITHUB_CLIENT_ID"), getenv("FREELANE_GITHUB_CLIENT_SECRET")
 		cfg.GitHubOrg, cfg.GitHubTeam = getenv("FREELANE_GITHUB_ORG"), getenv("FREELANE_GITHUB_TEAM")
+		cfg.GitHubAdminTeam = getenv("FREELANE_GITHUB_ADMIN_TEAM")
 		if cfg.GitHubClientID == "" || cfg.GitHubClientSecret == "" || cfg.GitHubOrg == "" {
 			fail("GitHub sign-in needs FREELANE_GITHUB_CLIENT_ID, FREELANE_GITHUB_CLIENT_SECRET and FREELANE_GITHUB_ORG")
 		}
-	case "proxy":
-		for _, cidr := range strings.FieldsFunc(getenv("FREELANE_TRUSTED_PROXIES"), isSeparator) {
-			prefix, err := netip.ParsePrefix(cidr)
-			if err != nil {
-				fail("FREELANE_TRUSTED_PROXIES must list the web service's CIDRs such as 10.0.0.0/8, got %q", cidr)
-				continue
-			}
-			cfg.TrustedProxies = append(cfg.TrustedProxies, prefix.Masked())
+		if cfg.GitHubAdminTeam == "" && len(cfg.Admins) == 0 {
+			fail("name the admins, who may enroll and revoke agents: set FREELANE_GITHUB_ADMIN_TEAM to a team slug in FREELANE_GITHUB_ORG, or FREELANE_ADMINS to GitHub logins")
 		}
-		if len(cfg.TrustedProxies) == 0 {
-			fail("proxy sign-in needs FREELANE_TRUSTED_PROXIES, the web service's addresses")
+	case "proxy":
+		if len(cfg.Admins) == 0 {
+			fail("name the admins, who may enroll and revoke agents: set FREELANE_ADMINS to the user names your sign-in proxy sends")
 		}
 	default:
 		fail("set FREELANE_AUTH to github or proxy, got %q", cfg.Auth)

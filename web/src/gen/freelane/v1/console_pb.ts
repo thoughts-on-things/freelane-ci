@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file freelane/v1/console.proto.
  */
 export const file_freelane_v1_console: GenFile = /*@__PURE__*/
-  fileDesc("ChlmcmVlbGFuZS92MS9jb25zb2xlLnByb3RvEgtmcmVlbGFuZS52MSITChFHZXRTZXNzaW9uUmVxdWVzdCI6ChJHZXRTZXNzaW9uUmVzcG9uc2USDQoFbG9naW4YASABKAkSFQoNc2lnbl9vdXRfcGF0aBgCIAEoCSIsChxDcmVhdGVFbnJvbGxtZW50VG9rZW5SZXF1ZXN0EgwKBG5hbWUYASABKAkiXgodQ3JlYXRlRW5yb2xsbWVudFRva2VuUmVzcG9uc2USDQoFdG9rZW4YASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiIAoSUmV2b2tlQWdlbnRSZXF1ZXN0EgoKAmlkGAEgASgJIhUKE1Jldm9rZUFnZW50UmVzcG9uc2UiIgoSR2V0Q2FwYWNpdHlSZXF1ZXN0EgwKBHBvb2wYASABKAkiKQoTR2V0Q2FwYWNpdHlSZXNwb25zZRISCgpmcmVlX3Nsb3RzGAEgASgFMmEKDlNlc3Npb25TZXJ2aWNlEk8KCkdldFNlc3Npb24SHi5mcmVlbGFuZS52MS5HZXRTZXNzaW9uUmVxdWVzdBofLmZyZWVsYW5lLnYxLkdldFNlc3Npb25SZXNwb25zZSIAMtUBCg1BZ2VudHNTZXJ2aWNlEnAKFUNyZWF0ZUVucm9sbG1lbnRUb2tlbhIpLmZyZWVsYW5lLnYxLkNyZWF0ZUVucm9sbG1lbnRUb2tlblJlcXVlc3QaKi5mcmVlbGFuZS52MS5DcmVhdGVFbnJvbGxtZW50VG9rZW5SZXNwb25zZSIAElIKC1Jldm9rZUFnZW50Eh8uZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXF1ZXN0GiAuZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXNwb25zZSIAMmUKD0NhcGFjaXR5U2VydmljZRJSCgtHZXRDYXBhY2l0eRIfLmZyZWVsYW5lLnYxLkdldENhcGFjaXR5UmVxdWVzdBogLmZyZWVsYW5lLnYxLkdldENhcGFjaXR5UmVzcG9uc2UiAEJPWk1naXRodWIuY29tL3Rob3VnaHRzLW9uLXRoaW5ncy9mcmVlbGFuZS1jaS9pbnRlcm5hbC9hcGkvZnJlZWxhbmUvdjE7ZnJlZWxhbmV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChlmcmVlbGFuZS92MS9jb25zb2xlLnByb3RvEgtmcmVlbGFuZS52MSITChFHZXRTZXNzaW9uUmVxdWVzdCJJChJHZXRTZXNzaW9uUmVzcG9uc2USDQoFbG9naW4YASABKAkSFQoNc2lnbl9vdXRfcGF0aBgCIAEoCRINCgVhZG1pbhgDIAEoCCIYChZTaWduT3V0RXZlcnlvbmVSZXF1ZXN0IigKF1NpZ25PdXRFdmVyeW9uZVJlc3BvbnNlEg0KBWVuZGVkGAEgASgDIj8KFkxpc3RBdWRpdEV2ZW50c1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgFEhIKCnBhZ2VfdG9rZW4YAiABKAkiWwoXTGlzdEF1ZGl0RXZlbnRzUmVzcG9uc2USJwoGZXZlbnRzGAEgAygLMhcuZnJlZWxhbmUudjEuQXVkaXRFdmVudBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkifAoKQXVkaXRFdmVudBIKCgJpZBgBIAEoAxImCgJhdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWN0b3IYAyABKAkSDgoGYWN0aW9uGAQgASgJEg8KB3N1YmplY3QYBSABKAkSCgoCaXAYBiABKAkiLAocQ3JlYXRlRW5yb2xsbWVudFRva2VuUmVxdWVzdBIMCgRuYW1lGAEgASgJIl4KHUNyZWF0ZUVucm9sbG1lbnRUb2tlblJlc3BvbnNlEg0KBXRva2VuGAEgASgJEi4KCmV4cGlyZXNfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIiAKElJldm9rZUFnZW50UmVxdWVzdBIKCgJpZBgBIAEoCSIVChNSZXZva2VBZ2VudFJlc3BvbnNlIiIKEkdldENhcGFjaXR5UmVxdWVzdBIMCgRwb29sGAEgASgJIikKE0dldENhcGFjaXR5UmVzcG9uc2USEgoKZnJlZV9zbG90cxgBIAEoBTLBAQoOU2Vzc2lvblNlcnZpY2USTwoKR2V0U2Vzc2lvbhIeLmZyZWVsYW5lLnYxLkdldFNlc3Npb25SZXF1ZXN0Gh8uZnJlZWxhbmUudjEuR2V0U2Vzc2lvblJlc3BvbnNlIgASXgoPU2lnbk91dEV2ZXJ5b25lEiMuZnJlZWxhbmUudjEuU2lnbk91dEV2ZXJ5b25lUmVxdWVzdBokLmZyZWVsYW5lLnYxLlNpZ25PdXRFdmVyeW9uZVJlc3BvbnNlIgAybgoMQXVkaXRTZXJ2aWNlEl4KD0xpc3RBdWRpdEV2ZW50cxIjLmZyZWVsYW5lLnYxLkxpc3RBdWRpdEV2ZW50c1JlcXVlc3QaJC5mcmVlbGFuZS52MS5MaXN0QXVkaXRFdmVudHNSZXNwb25zZSIAMtUBCg1BZ2VudHNTZXJ2aWNlEnAKFUNyZWF0ZUVucm9sbG1lbnRUb2tlbhIpLmZyZWVsYW5lLnYxLkNyZWF0ZUVucm9sbG1lbnRUb2tlblJlcXVlc3QaKi5mcmVlbGFuZS52MS5DcmVhdGVFbnJvbGxtZW50VG9rZW5SZXNwb25zZSIAElIKC1Jldm9rZUFnZW50Eh8uZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXF1ZXN0GiAuZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXNwb25zZSIAMmUKD0NhcGFjaXR5U2VydmljZRJSCgtHZXRDYXBhY2l0eRIfLmZyZWVsYW5lLnYxLkdldENhcGFjaXR5UmVxdWVzdBogLmZyZWVsYW5lLnYxLkdldENhcGFjaXR5UmVzcG9uc2UiAEJPWk1naXRodWIuY29tL3Rob3VnaHRzLW9uLXRoaW5ncy9mcmVlbGFuZS1jaS9pbnRlcm5hbC9hcGkvZnJlZWxhbmUvdjE7ZnJlZWxhbmV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message freelane.v1.GetSessionRequest
@@ -44,6 +44,14 @@ export type GetSessionResponse = Message<"freelane.v1.GetSessionResponse"> & {
    * @generated from field: string sign_out_path = 2;
    */
   signOutPath: string;
+
+  /**
+   * Admins may enroll and revoke agents, read the audit log and sign
+   * everyone out; everyone else only views.
+   *
+   * @generated from field: bool admin = 3;
+   */
+  admin: boolean;
 };
 
 /**
@@ -52,6 +60,138 @@ export type GetSessionResponse = Message<"freelane.v1.GetSessionResponse"> & {
  */
 export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PURE__*/
   messageDesc(file_freelane_v1_console, 1);
+
+/**
+ * @generated from message freelane.v1.SignOutEveryoneRequest
+ */
+export type SignOutEveryoneRequest = Message<"freelane.v1.SignOutEveryoneRequest"> & {
+};
+
+/**
+ * Describes the message freelane.v1.SignOutEveryoneRequest.
+ * Use `create(SignOutEveryoneRequestSchema)` to create a new message.
+ */
+export const SignOutEveryoneRequestSchema: GenMessage<SignOutEveryoneRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 2);
+
+/**
+ * @generated from message freelane.v1.SignOutEveryoneResponse
+ */
+export type SignOutEveryoneResponse = Message<"freelane.v1.SignOutEveryoneResponse"> & {
+  /**
+   * How many sign-ins ended.
+   *
+   * @generated from field: int64 ended = 1;
+   */
+  ended: bigint;
+};
+
+/**
+ * Describes the message freelane.v1.SignOutEveryoneResponse.
+ * Use `create(SignOutEveryoneResponseSchema)` to create a new message.
+ */
+export const SignOutEveryoneResponseSchema: GenMessage<SignOutEveryoneResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 3);
+
+/**
+ * @generated from message freelane.v1.ListAuditEventsRequest
+ */
+export type ListAuditEventsRequest = Message<"freelane.v1.ListAuditEventsRequest"> & {
+  /**
+   * At most 200; 0 means 200.
+   *
+   * @generated from field: int32 page_size = 1;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 2;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message freelane.v1.ListAuditEventsRequest.
+ * Use `create(ListAuditEventsRequestSchema)` to create a new message.
+ */
+export const ListAuditEventsRequestSchema: GenMessage<ListAuditEventsRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 4);
+
+/**
+ * @generated from message freelane.v1.ListAuditEventsResponse
+ */
+export type ListAuditEventsResponse = Message<"freelane.v1.ListAuditEventsResponse"> & {
+  /**
+   * Newest first.
+   *
+   * @generated from field: repeated freelane.v1.AuditEvent events = 1;
+   */
+  events: AuditEvent[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message freelane.v1.ListAuditEventsResponse.
+ * Use `create(ListAuditEventsResponseSchema)` to create a new message.
+ */
+export const ListAuditEventsResponseSchema: GenMessage<ListAuditEventsResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 5);
+
+/**
+ * @generated from message freelane.v1.AuditEvent
+ */
+export type AuditEvent = Message<"freelane.v1.AuditEvent"> & {
+  /**
+   * @generated from field: int64 id = 1;
+   */
+  id: bigint;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp at = 2;
+   */
+  at?: Timestamp | undefined;
+
+  /**
+   * The user or agent that acted.
+   *
+   * @generated from field: string actor = 3;
+   */
+  actor: string;
+
+  /**
+   * One of signed_in, sign_in_refused, signed_out, membership_lost,
+   * signed_out_everyone, enrollment_token_created, agent_enrolled and
+   * agent_revoked.
+   *
+   * @generated from field: string action = 4;
+   */
+  action: string;
+
+  /**
+   * What it acted on, such as an agent's name.
+   *
+   * @generated from field: string subject = 5;
+   */
+  subject: string;
+
+  /**
+   * The client's address, when known.
+   *
+   * @generated from field: string ip = 6;
+   */
+  ip: string;
+};
+
+/**
+ * Describes the message freelane.v1.AuditEvent.
+ * Use `create(AuditEventSchema)` to create a new message.
+ */
+export const AuditEventSchema: GenMessage<AuditEvent> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 6);
 
 /**
  * @generated from message freelane.v1.CreateEnrollmentTokenRequest
@@ -70,7 +210,7 @@ export type CreateEnrollmentTokenRequest = Message<"freelane.v1.CreateEnrollment
  * Use `create(CreateEnrollmentTokenRequestSchema)` to create a new message.
  */
 export const CreateEnrollmentTokenRequestSchema: GenMessage<CreateEnrollmentTokenRequest> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 2);
+  messageDesc(file_freelane_v1_console, 7);
 
 /**
  * @generated from message freelane.v1.CreateEnrollmentTokenResponse
@@ -94,7 +234,7 @@ export type CreateEnrollmentTokenResponse = Message<"freelane.v1.CreateEnrollmen
  * Use `create(CreateEnrollmentTokenResponseSchema)` to create a new message.
  */
 export const CreateEnrollmentTokenResponseSchema: GenMessage<CreateEnrollmentTokenResponse> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 3);
+  messageDesc(file_freelane_v1_console, 8);
 
 /**
  * @generated from message freelane.v1.RevokeAgentRequest
@@ -111,7 +251,7 @@ export type RevokeAgentRequest = Message<"freelane.v1.RevokeAgentRequest"> & {
  * Use `create(RevokeAgentRequestSchema)` to create a new message.
  */
 export const RevokeAgentRequestSchema: GenMessage<RevokeAgentRequest> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 4);
+  messageDesc(file_freelane_v1_console, 9);
 
 /**
  * @generated from message freelane.v1.RevokeAgentResponse
@@ -124,7 +264,7 @@ export type RevokeAgentResponse = Message<"freelane.v1.RevokeAgentResponse"> & {
  * Use `create(RevokeAgentResponseSchema)` to create a new message.
  */
 export const RevokeAgentResponseSchema: GenMessage<RevokeAgentResponse> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 5);
+  messageDesc(file_freelane_v1_console, 10);
 
 /**
  * @generated from message freelane.v1.GetCapacityRequest
@@ -141,7 +281,7 @@ export type GetCapacityRequest = Message<"freelane.v1.GetCapacityRequest"> & {
  * Use `create(GetCapacityRequestSchema)` to create a new message.
  */
 export const GetCapacityRequestSchema: GenMessage<GetCapacityRequest> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 6);
+  messageDesc(file_freelane_v1_console, 11);
 
 /**
  * @generated from message freelane.v1.GetCapacityResponse
@@ -160,10 +300,11 @@ export type GetCapacityResponse = Message<"freelane.v1.GetCapacityResponse"> & {
  * Use `create(GetCapacityResponseSchema)` to create a new message.
  */
 export const GetCapacityResponseSchema: GenMessage<GetCapacityResponse> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 7);
+  messageDesc(file_freelane_v1_console, 12);
 
 /**
- * SessionService tells the dashboard who is signed in.
+ * SessionService tells the dashboard who is signed in, and lets admins end
+ * every sign-in.
  *
  * @generated from service freelane.v1.SessionService
  */
@@ -176,11 +317,40 @@ export const SessionService: GenService<{
     input: typeof GetSessionRequestSchema;
     output: typeof GetSessionResponseSchema;
   },
+  /**
+   * Ends every GitHub sign-in, the caller's too. Admins only; a sign-in
+   * proxy keeps its own sessions, so with one this fails.
+   *
+   * @generated from rpc freelane.v1.SessionService.SignOutEveryone
+   */
+  signOutEveryone: {
+    methodKind: "unary";
+    input: typeof SignOutEveryoneRequestSchema;
+    output: typeof SignOutEveryoneResponseSchema;
+  },
 }> = /*@__PURE__*/
   serviceDesc(file_freelane_v1_console, 0);
 
 /**
- * AgentsService enrolls and revokes agents. Every call needs a signed-in user.
+ * AuditService reads the audit log: sign-ins, sign-outs, enrollments and
+ * revocations. Admins only.
+ *
+ * @generated from service freelane.v1.AuditService
+ */
+export const AuditService: GenService<{
+  /**
+   * @generated from rpc freelane.v1.AuditService.ListAuditEvents
+   */
+  listAuditEvents: {
+    methodKind: "unary";
+    input: typeof ListAuditEventsRequestSchema;
+    output: typeof ListAuditEventsResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_freelane_v1_console, 1);
+
+/**
+ * AgentsService enrolls and revokes agents. Every call needs a signed-in admin.
  *
  * @generated from service freelane.v1.AgentsService
  */
@@ -202,7 +372,7 @@ export const AgentsService: GenService<{
     output: typeof RevokeAgentResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_freelane_v1_console, 1);
+  serviceDesc(file_freelane_v1_console, 2);
 
 /**
  * CapacityService tells the router how many jobs a pool can take now. Calls
@@ -220,5 +390,5 @@ export const CapacityService: GenService<{
     output: typeof GetCapacityResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_freelane_v1_console, 2);
+  serviceDesc(file_freelane_v1_console, 3);
 
