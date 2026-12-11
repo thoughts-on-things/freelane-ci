@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thoughts-on-things/freelane-ci/internal/console"
 	"github.com/thoughts-on-things/freelane-ci/internal/protocol"
 	"github.com/thoughts-on-things/freelane-ci/internal/store"
 )
@@ -70,6 +71,22 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestLoadAgentSetup(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"FREELANE_AGENT_URL": "https://agents.example.com/"}), noFile, version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := console.AgentSetup{URL: "https://agents.example.com", Image: "ghcr.io/thoughts-on-things/freelane-agent:sha-abc1234"}
+	if cfg.AgentSetup != want {
+		t.Fatalf("agent setup = %+v, want %+v", cfg.AgentSetup, want)
+	}
+	dev, err := Load(env(nil), noFile, "dev")
+	if err == nil || dev.AgentSetup.Image != "" {
+		// A dev build has no published images; its pools fail to load without one.
+		t.Fatalf("dev build: %+v, %v", dev.AgentSetup, err)
+	}
+}
+
 func TestLoadReadsThePoolsFile(t *testing.T) {
 	var read string
 	cfg, err := Load(env(map[string]string{"FREELANE_POOLS_YAML": "", "FREELANE_POOLS_FILE": "/config/pools.yaml"}), func(path string) ([]byte, error) {
@@ -118,6 +135,7 @@ func TestLoadRejects(t *testing.T) {
 		"no database":           {map[string]string{"FREELANE_DATABASE_URL": ""}, "FREELANE_DATABASE_URL"},
 		"plain http":            {map[string]string{"FREELANE_PUBLIC_URL": "http://ci.example.com"}, "https"},
 		"public URL with path":  {map[string]string{"FREELANE_PUBLIC_URL": "https://example.com/ci"}, "FREELANE_PUBLIC_URL"},
+		"plain http agent URL":  {map[string]string{"FREELANE_AGENT_URL": "http://agents.example.com"}, "FREELANE_AGENT_URL"},
 		"no auth":               {map[string]string{"FREELANE_AUTH": ""}, "FREELANE_AUTH"},
 		"github without org":    {map[string]string{"FREELANE_GITHUB_ORG": ""}, "FREELANE_GITHUB_ORG"},
 		"no trusted proxies":    {map[string]string{"FREELANE_TRUSTED_PROXIES": ""}, "FREELANE_TRUSTED_PROXIES"},

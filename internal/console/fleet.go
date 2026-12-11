@@ -37,12 +37,22 @@ func ts(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
+// timeOf is ts in reverse: an unset timestamp is the zero time.
+func timeOf(t *timestamppb.Timestamp) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.AsTime()
+}
+
 // poolView is what one pool's verdicts need.
 type poolView struct {
 	active, busy int
 	waiting      []store.Job
 	// room is how many more runners online agents could start for the pool.
 	room int
+	// machines counts the online agents serving the pool.
+	machines int
 }
 
 func (s State) view(p store.Pool) poolView {
@@ -60,6 +70,7 @@ func (s State) view(p store.Pool) poolView {
 	}
 	for _, a := range s.Agents {
 		if a.Serves(p, s.Now) {
+			v.machines++
 			v.room += max(0, a.Slots-used[a.ID])
 		}
 	}
@@ -88,8 +99,8 @@ func (s State) Problems() []*freelanev1.Problem {
 		if !s.Listening["pool:"+p.Name] {
 			problems = append(problems, &freelanev1.Problem{
 				Kind: freelanev1.Problem_KIND_NOT_LISTENING, Pool: p.Name,
-				Title:  p.Name + " is not listening for jobs",
-				Detail: "no control plane replica holds the pool's scale set. check the control plane's logs for GitHub errors.",
+				Title:  fmt.Sprintf("GitHub isn't sending %s jobs", p.Name),
+				Detail: "No control plane replica holds this label's scale set, so its jobs aren't picked up. The control plane's logs say why, usually a GitHub App permission or network error.",
 			})
 			continue
 		}
@@ -98,24 +109,31 @@ func (s State) Problems() []*freelanev1.Problem {
 		}
 		oldest := slices.MinFunc(v.waiting, func(a, b store.Job) int { return waitStart(a).Compare(waitStart(b)) })
 		since := waitStart(oldest)
+		waits := jobs(len(v.waiting))
 		switch {
 		case v.active >= p.MaxRunners:
 			problems = append(problems, &freelanev1.Problem{
 				Kind: freelanev1.Problem_KIND_AT_CAPACITY, Pool: p.Name, Since: ts(since),
-				Title:  fmt.Sprintf("%s is full", p.Name),
-				Detail: fmt.Sprintf("%d waiting with all %d runners in use. raise max_runners or add an agent.", len(v.waiting), p.MaxRunners),
+				Title:  fmt.Sprintf("%s is at its limit of %s at once", p.Name, jobs(p.MaxRunners)),
+				Detail: fmt.Sprintf("%s waiting. Raise max_runners for %s in pools.yaml to run more at once, with enough machine slots to match.", waits, p.Name),
+			})
+		case v.machines == 0:
+			problems = append(problems, &freelanev1.Problem{
+				Kind: freelanev1.Problem_KIND_NO_AGENT, Pool: p.Name, Since: ts(since),
+				Title:  fmt.Sprintf("No machine can run %s jobs", p.Name),
+				Detail: fmt.Sprintf("%s waiting. Add an %s machine that runs %s jobs, and it starts them as soon as it connects.", waits, p.Arch, p.Name),
 			})
 		case v.room == 0:
 			problems = append(problems, &freelanev1.Problem{
 				Kind: freelanev1.Problem_KIND_NO_AGENT, Pool: p.Name, Since: ts(since),
-				Title:  fmt.Sprintf("no machine can take %s jobs", p.Name),
-				Detail: fmt.Sprintf("%d waiting. no online %s agent serving the pool has a free slot.", len(v.waiting), p.Arch),
+				Title:  fmt.Sprintf("Machines for %s are full", p.Name),
+				Detail: fmt.Sprintf("%s waiting for a free slot. Add a machine that runs %s jobs, or give one more slots with FREELANE_SLOTS.", waits, p.Name),
 			})
 		case s.Now.Sub(since) > SlowStart:
 			problems = append(problems, &freelanev1.Problem{
 				Kind: freelanev1.Problem_KIND_SLOW_START, Pool: p.Name, JobId: oldest.ID, Since: ts(since),
-				Title:  fmt.Sprintf("a %s job is slow to start", p.Name),
-				Detail: "it waits for a runner although the pool has room. check the agent's logs for image pull or Docker errors.",
+				Title:  fmt.Sprintf("A %s job is slow to start", p.Name),
+				Detail: "It has waited over two minutes although there is room. The machine's agent logs say why, usually an image pull or a Docker error.",
 			})
 		}
 	}
@@ -123,16 +141,23 @@ func (s State) Problems() []*freelanev1.Problem {
 		if a.Online(s.Now) {
 			continue
 		}
-		detail := "it stopped reporting. check that freelane-agent runs and reaches the control plane."
+		title, detail := a.Name+" is offline", "It stopped reporting. Check that the machine is on and freelane-agent is running."
 		if a.LastSeenAt.IsZero() {
-			detail = "it never connected. start freelane-agent with its enrollment token."
+			title, detail = a.Name+" hasn't connected yet", "Start freelane-agent on it with its enrollment token."
 		}
 		problems = append(problems, &freelanev1.Problem{
 			Kind: freelanev1.Problem_KIND_AGENT_OFFLINE, AgentId: a.ID, Since: ts(cmp.Or(a.LastSeenAt, a.CreatedAt)),
-			Title: a.Name + " is offline", Detail: detail,
+			Title: title, Detail: detail,
 		})
 	}
 	return problems
+}
+
+func jobs(n int) string {
+	if n == 1 {
+		return "1 job"
+	}
+	return fmt.Sprintf("%d jobs", n)
 }
 
 func waitStart(j store.Job) time.Time {

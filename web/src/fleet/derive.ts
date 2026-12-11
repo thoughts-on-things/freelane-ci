@@ -1,15 +1,27 @@
-// Pure readings of the fleet: what each screen says, so the components only lay it out.
+// Pure readings of the fleet: what each screen says and draws, so components only lay it out.
 
+import { create } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { type Agent, type Fleet, type Job, Runner_State } from "../gen/freelane/v1/fleet_pb";
+import {
+  type Agent,
+  AgentSchema,
+  type Fleet,
+  type Job,
+  type Pool,
+  type Problem,
+  Problem_Kind,
+  type Runner,
+  Runner_State,
+} from "../gen/freelane/v1/fleet_pb";
 
 export type Tone = "ok" | "attn" | "run";
 
+// Verdict answers a screen's one question: a short label, a sentence, and what it rests on.
 export interface Verdict {
   tone: Tone;
+  label: string;
   title: string;
-  tail: string;
   sub: string;
 }
 
@@ -49,17 +61,22 @@ export function jobState(job: Job): JobState {
 
 export const isLive = (job: Job) => !job.finishedAt;
 
+export const jobTitle = (job: Job) => `${job.repository} · ${job.name}`;
+
+// waitStart is when a job began waiting on Freelane rather than on GitHub.
+const waitStart = (job: Job) => ms(job.assignedAt) ?? ms(job.queuedAt);
+
 export interface Phase {
   label: string;
   ms: number;
 }
 
-// phases splits a job's time so a slow pool and a slow job look different.
+// phases splits a job's time so a slow machine and a slow job look different.
 export function phases(job: Job, now: number): Phase[] {
   const marks: [string, number | undefined][] = [
-    ["queued in github", ms(job.queuedAt)],
-    ["waiting for a runner", ms(job.assignedAt)],
-    ["running", ms(job.startedAt)],
+    ["Queued on GitHub", ms(job.queuedAt)],
+    ["Waiting for a machine", ms(job.assignedAt)],
+    ["Running", ms(job.startedAt)],
   ];
   const result: Phase[] = [];
   const end = ms(job.finishedAt) ?? now;
@@ -89,102 +106,442 @@ export function busy(fleet: Fleet, pool?: string): number {
   return fleet.runners.filter((r) => r.state === Runner_State.BUSY && inPool(pool)(r)).length;
 }
 
-// capacity is how many runners may run at once.
+// capacity is how many jobs may run at once: what the pools allow, within the machines' slots.
 export function capacity(fleet: Fleet, pool?: string): number {
   return fleet.pools
     .filter((p) => inPool(pool)({ pool: p.name }))
-    .reduce((n, p) => n + p.maxRunners, 0);
+    .reduce((n, p) => n + Math.min(p.maxRunners, slotsFor(fleet, p.name)), 0);
 }
 
-export function waiting(fleet: Fleet, pool?: string): number {
-  return fleet.pools
-    .filter((p) => inPool(pool)({ pool: p.name }))
-    .reduce((n, p) => n + p.waiting, 0);
+function slotsFor(fleet: Fleet, pool: string): number {
+  return machinesFor(fleet, pool).reduce((n, a) => n + a.slots, 0);
+}
+
+export function waitingJobs(fleet: Fleet, pool?: string): Job[] {
+  return fleet.jobs.filter((j) => jobState(j) === "waiting" && inPool(pool)(j));
 }
 
 export function isFull(fleet: Fleet, pool: string): boolean {
   return busy(fleet, pool) >= capacity(fleet, pool);
 }
 
-// runnersOn counts the runners an agent holds a slot for.
-export function runnersOn(fleet: Fleet, agent: Agent): number {
-  return fleet.runners.filter((r) => r.agentId === agent.id).length;
+// machinesFor lists the online machines that run a label's jobs.
+export function machinesFor(fleet: Fleet, pool: string): Agent[] {
+  return fleet.agents.filter((a) => a.online && a.pools.includes(pool));
+}
+
+export const totalSlots = (fleet: Fleet) =>
+  fleet.agents.filter((a) => a.online).reduce((n, a) => n + a.slots, 0);
+
+export const agentName = (fleet: Fleet, id: string) => fleet.agents.find((a) => a.id === id)?.name;
+
+export type SlotKind = "busy" | "starting" | "ready" | "free";
+
+export interface Slot {
+  kind: SlotKind;
+  runner?: Runner;
+  job?: Job;
+}
+
+const slotOrder: Record<SlotKind, number> = { busy: 0, starting: 1, ready: 2, free: 3 };
+
+// slots draws a machine's capacity: each runner holds a slot, and the rest are free.
+export function slots(fleet: Fleet, agent: Agent): Slot[] {
+  const jobs = new Map(fleet.jobs.map((j) => [j.id, j]));
+  const held: Slot[] = fleet.runners
+    .filter((r) => r.agentId === agent.id && r.state !== Runner_State.REMOVING)
+    .map((runner) => {
+      if (runner.state === Runner_State.BUSY) {
+        return { kind: "busy", runner, job: jobs.get(runner.jobId) };
+      }
+      return { kind: runner.state === Runner_State.IDLE ? "ready" : "starting", runner };
+    });
+  held.sort((a, b) => slotOrder[a.kind] - slotOrder[b.kind]);
+  const free = Math.max(0, agent.slots - held.length);
+  return [...held, ...Array.from({ length: free }, (): Slot => ({ kind: "free" }))];
 }
 
 function longestWait(fleet: Fleet, now: number): number | undefined {
-  const waits = fleet.jobs
-    .filter((j) => jobState(j) === "waiting")
-    .map((j) => now - (ms(j.assignedAt) ?? ms(j.queuedAt) ?? now));
+  const waits = waitingJobs(fleet).map((j) => now - (waitStart(j) ?? now));
   return waits.length ? Math.max(...waits) : undefined;
 }
 
+function slotsSummary(fleet: Fleet): string {
+  const machines = fleet.agents.filter((a) => a.online).length;
+  if (machines === 0) return "No machine is online.";
+  return `${busy(fleet)} of ${count(totalSlots(fleet), "slot")} busy on ${count(machines, "machine")}.`;
+}
+
 export function nowVerdict(fleet: Fleet, now: number): Verdict {
-  const n = fleet.problems.length;
+  const waiting = waitingJobs(fleet);
   const wait = longestWait(fleet, now);
-  const queued = waiting(fleet);
-  const sub = [
-    `${busy(fleet)} of ${capacity(fleet)} runners busy`,
-    queued > 0 ? `${queued} waiting` : "",
-    wait !== undefined ? `longest wait ${duration(wait)}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  if (n > 0) {
-    return { tone: "attn", title: `${n} need${n === 1 ? "s" : ""} you`, tail: ".", sub };
+  const problems = fleet.problems.length;
+  if (problems > 0 && waiting.length > 0 && wait !== undefined) {
+    return {
+      tone: "attn",
+      label: "Needs attention",
+      title:
+        waiting.length === 1
+          ? `A job has waited ${duration(wait)} for a machine`
+          : `${waiting.length} jobs are waiting, the longest for ${duration(wait)}`,
+      sub: slotsSummary(fleet),
+    };
   }
-  return { tone: "ok", title: "all clear", tail: ". nothing needs you.", sub };
+  if (problems > 0) {
+    return {
+      tone: "attn",
+      label: "Needs attention",
+      title: problems === 1 ? (fleet.problems[0]?.title ?? "") : `${problems} things need you`,
+      sub: slotsSummary(fleet),
+    };
+  }
+  const running = fleet.jobs.filter((j) => jobState(j) === "running").length;
+  if (running > 0) {
+    return {
+      tone: "run",
+      label: "All clear",
+      title: `${count(running, "job")} running`,
+      sub: `${slotsSummary(fleet)} ${waiting.length ? `${waiting.length} starting.` : "Nothing waiting."}`,
+    };
+  }
+  return { tone: "ok", label: "All clear", title: "All quiet", sub: slotsSummary(fleet) };
 }
 
 export function machinesVerdict(fleet: Fleet): Verdict {
-  const online = fleet.agents.filter((a) => a.online).length;
-  const sub = [
-    count(fleet.pools.length, "pool"),
-    `${online} of ${count(fleet.agents.length, "agent")} online`,
-  ].join(" · ");
+  const unserved = fleet.pools.filter((p) => machinesFor(fleet, p.name).length === 0);
+  const tone: Tone = unserved.some((p) => p.waiting > 0) ? "attn" : "ok";
+  const missing = unserved.length
+    ? `Nothing runs ${unserved.map((p) => p.name).join(", ")} jobs yet.`
+    : "Every label has a machine.";
   if (fleet.agents.length === 0) {
-    return { tone: "attn", title: "no agents", tail: ". enroll one to run jobs.", sub };
+    return {
+      tone: "attn",
+      label: "Machines",
+      title: "No machines yet",
+      sub: "Add a machine, any Linux computer with Docker, to start running jobs.",
+    };
   }
-  const max = capacity(fleet);
-  const b = busy(fleet);
-  const full = fleet.pools.some((p) => p.waiting > 0 && isFull(fleet, p.name));
-  const tail = full ? ". a pool is full." : b === 0 ? ". idle." : `. room for ${max - b} more.`;
-  return { tone: full ? "attn" : "ok", title: `${b} of ${max} busy`, tail, sub };
+  const offline = fleet.agents.filter((a) => !a.online).length;
+  return {
+    tone: offline ? "attn" : tone,
+    label: "Machines",
+    title: `${count(fleet.agents.length, "machine")}, ${count(totalSlots(fleet), "job slot")}`,
+    sub: [offline ? `${offline} offline.` : "", missing].filter(Boolean).join(" "),
+  };
 }
 
 export function jobVerdict(job: Job, fleet: Fleet, now: number): Verdict {
   const [, wait, run] = phases(job, now);
-  const pickedUp = job.runner && wait ? `${job.runner} picked it up in ${duration(wait.ms)}.` : "";
+  const waited = duration(wait?.ms ?? 0);
+  const ran = duration(run?.ms ?? 0);
+  const machine = agentName(fleet, job.agentId) ?? job.runner;
+  const where = machine ? ` on ${machine}` : "";
   switch (jobState(job)) {
     case "waiting": {
-      const full = isFull(fleet, job.pool);
+      if (machinesFor(fleet, job.pool).length === 0) {
+        return {
+          tone: "attn",
+          label: "Waiting for a machine",
+          title: "Held up by Freelane, not your code",
+          sub: `It has waited ${waited} because no machine runs ${job.pool} jobs.`,
+        };
+      }
+      if (isFull(fleet, job.pool)) {
+        return {
+          tone: "attn",
+          label: "Waiting for a machine",
+          title: "Waiting for a free slot",
+          sub: `It has waited ${waited} because every ${job.pool} slot is busy. It starts when one frees up.`,
+        };
+      }
       return {
-        tone: full ? "attn" : "run",
-        title: "waiting",
-        tail: ` for a runner · ${duration(wait?.ms ?? 0)}`,
-        sub: full
-          ? "the pool is full. it starts when a runner frees up."
-          : "a runner is starting for it.",
+        tone: "run",
+        label: "Starting",
+        title: "A machine is starting it",
+        sub: `It has waited ${waited} so far.`,
       };
     }
     case "running":
       return {
         tone: "run",
-        title: "running",
-        tail: ` on ${job.runner} · ${duration(run?.ms ?? 0)}`,
-        sub: pickedUp,
+        label: "Running",
+        title: `Running${where} for ${ran}`,
+        sub: `It waited ${waited} for a machine.`,
       };
     case "passed":
-      return { tone: "ok", title: "passed", tail: ` in ${duration(run?.ms ?? 0)}`, sub: pickedUp };
+      return {
+        tone: "ok",
+        label: "Passed",
+        title: `Passed in ${ran}`,
+        sub: `It waited ${waited} for a machine, then ran${where}.`,
+      };
     case "failed":
       return {
         tone: "attn",
-        title: "failed",
-        tail: ` after ${duration(run?.ms ?? 0)}`,
-        sub: `${pickedUp} the cause is in the job's log on github.`.trim(),
+        label: "Failed",
+        title: `Failed after ${ran}`,
+        sub: `It got a machine in ${waited}, so the cause is in the job. Its log is on GitHub.`,
       };
     case "canceled":
-      return { tone: "ok", title: "canceled", tail: "", sub: "canceled on github." };
+      return {
+        tone: "ok",
+        label: "Canceled",
+        title: "Canceled",
+        sub: "It was canceled on GitHub.",
+      };
     default:
-      return { tone: "ok", title: "finished", tail: ` · ${job.result}`, sub: pickedUp };
+      return { tone: "ok", label: "Finished", title: `Finished: ${job.result}`, sub: "" };
   }
+}
+
+// Remedy is the one thing to do about a problem.
+export type Remedy =
+  | { kind: "add-machine"; label: string; pool: string }
+  | { kind: "open-job"; label: string; jobId: bigint }
+  | { kind: "machines"; label: string }
+  | { kind: "docs"; label: string; href: string };
+
+const troubleshooting =
+  "https://github.com/thoughts-on-things/freelane-ci/blob/main/docs/dashboard.md#problems";
+
+export function remedy(problem: Problem, fleet: Fleet): Remedy {
+  const pool = fleet.pools.find((p) => p.name === problem.pool);
+  switch (problem.kind) {
+    case Problem_Kind.NO_AGENT:
+      return {
+        kind: "add-machine",
+        label:
+          pool && machinesFor(fleet, pool.name).length === 0
+            ? `Add an ${pool.arch} machine`
+            : "Add a machine",
+        pool: problem.pool,
+      };
+    case Problem_Kind.SLOW_START:
+      return { kind: "open-job", label: "Open the job", jobId: problem.jobId };
+    case Problem_Kind.NOT_LISTENING:
+      return { kind: "docs", label: "What to check", href: troubleshooting };
+    default:
+      return { kind: "machines", label: "See machines" };
+  }
+}
+
+export interface SetupStep {
+  kind: "control-plane" | "labels" | "github" | "machine" | "workflow";
+  title: string;
+  detail: string;
+  done: boolean;
+}
+
+// setup is the first-run checklist, while no job has reached the control plane yet.
+export function setup(fleet: Fleet): SetupStep[] {
+  const listening = fleet.pools.length > 0 && fleet.pools.every((p) => p.listening);
+  const names = fleet.pools.map((p) => p.name).join(", ");
+  const online = fleet.agents.filter((a) => a.online);
+  return [
+    {
+      kind: "control-plane",
+      title: "Control plane is running",
+      detail: "The dashboard is connected to it.",
+      done: true,
+    },
+    {
+      kind: "labels",
+      title: fleet.pools.length ? `${count(fleet.pools.length, "label")} loaded` : "Add a label",
+      detail: fleet.pools.length
+        ? names
+        : "Define the labels your workflows use in the control plane's pools.yaml.",
+      done: fleet.pools.length > 0,
+    },
+    {
+      kind: "github",
+      title: "GitHub App is connected",
+      detail: listening
+        ? "GitHub sends jobs for every label."
+        : "Waiting for GitHub. The control plane's logs say why if this doesn't turn green.",
+      done: listening,
+    },
+    {
+      kind: "machine",
+      title: online.length ? `${online[0]?.name} is connected` : "Add a machine to run jobs",
+      detail: online.length
+        ? "It runs each job in a fresh container."
+        : "Any Linux computer with Docker. It runs the small Freelane agent, which only dials out.",
+      done: online.length > 0,
+    },
+    {
+      kind: "workflow",
+      title: "Point a workflow at it",
+      detail: "Use a label in runs-on, and the job shows up here.",
+      done: fleet.jobs.length > 0,
+    },
+  ];
+}
+
+export const isFirstRun = (fleet: Fleet) => fleet.jobs.length === 0;
+
+// mergeJobs adds history to the live jobs; the live copy of a job wins.
+export function mergeJobs(history: Job[], live: Job[]): Job[] {
+  const byId = new Map(history.map((j) => [j.id, j]));
+  for (const j of live) byId.set(j.id, j);
+  return [...byId.values()].sort((a, b) => (a.id < b.id ? 1 : -1));
+}
+
+export interface Bar {
+  job: Job;
+  // Waiting for a machine, then running, in milliseconds; start is undefined while waiting.
+  waitFrom: number;
+  start?: number;
+  end: number;
+  state: JobState;
+}
+
+export interface Lane {
+  key: string;
+  title: string;
+  sub: string;
+  waiting?: boolean;
+  bars: Bar[];
+}
+
+function bar(job: Job, now: number): Bar {
+  const start = ms(job.startedAt);
+  return {
+    job,
+    waitFrom: waitStart(job) ?? start ?? now,
+    start,
+    end: ms(job.finishedAt) ?? now,
+    state: jobState(job),
+  };
+}
+
+// lanes lays a time range's jobs out one lane per machine slot, packing each
+// machine's jobs into the fewest lanes, and one lane per label with jobs still waiting.
+export function lanes(jobs: Job[], fleet: Fleet, from: number, now: number): Lane[] {
+  const seen = jobs.filter((j) => (ms(j.finishedAt) ?? now) >= from);
+  const result: Lane[] = [];
+  const machines = new Map<string, Bar[]>();
+  for (const job of seen) {
+    if (!job.startedAt) continue;
+    const list = machines.get(job.agentId) ?? [];
+    list.push(bar(job, now));
+    machines.set(job.agentId, list);
+  }
+  const agents = [...fleet.agents];
+  for (const id of machines.keys()) {
+    if (!agents.some((a) => a.id === id)) {
+      agents.push(create(AgentSchema, { id, name: "removed machine" }));
+    }
+  }
+  for (const agent of agents) {
+    const packed: Bar[][] = [];
+    const bars = (machines.get(agent.id) ?? []).sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+    for (const b of bars) {
+      const free = packed.find((l) => (l.at(-1)?.end ?? 0) <= (b.start ?? 0));
+      if (free) free.push(b);
+      else packed.push([b]);
+    }
+    while (packed.length < agent.slots) packed.push([]);
+    packed.forEach((laneBars, i) => {
+      result.push({
+        key: `${agent.id}-${i}`,
+        title: agent.name,
+        sub: `slot ${i + 1}`,
+        bars: laneBars,
+      });
+    });
+  }
+  for (const pool of fleet.pools) {
+    const waiting = seen.filter((j) => j.pool === pool.name && !j.startedAt && !j.finishedAt);
+    if (waiting.length === 0) continue;
+    result.push({
+      key: `waiting-${pool.name}`,
+      title: pool.name,
+      sub: machinesFor(fleet, pool.name).length ? "waiting for a slot" : "waiting, no machine",
+      waiting: true,
+      bars: waiting.map((j) => bar(j, now)),
+    });
+  }
+  return result;
+}
+
+const overlap = (a0: number, a1: number, b0: number, b1: number) =>
+  Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+
+export interface RangeStats {
+  total: number;
+  passed: number;
+  failed: number;
+  live: number;
+  // Median time from waiting to running, of jobs that started; undefined when none did.
+  typicalWait?: number;
+  // Share of the online machines' slot time spent running jobs, 0 to 1.
+  busyShare: number;
+}
+
+export function rangeStats(jobs: Job[], fleet: Fleet, from: number, now: number): RangeStats {
+  const seen = jobs.filter((j) => (ms(j.finishedAt) ?? now) >= from);
+  const states = seen.map(jobState);
+  const waits = seen
+    .map((j) => bar(j, now))
+    .filter((b) => b.start !== undefined && b.start >= from)
+    .map((b) => (b.start ?? 0) - b.waitFrom)
+    .sort((a, b) => a - b);
+  const running = seen
+    .map((j) => bar(j, now))
+    .reduce((n, b) => n + (b.start === undefined ? 0 : overlap(b.start, b.end, from, now)), 0);
+  const slotTime = totalSlots(fleet) * (now - from);
+  return {
+    total: seen.length,
+    passed: states.filter((s) => s === "passed").length,
+    failed: states.filter((s) => s === "failed").length,
+    live: states.filter((s) => s === "running" || s === "waiting").length,
+    typicalWait: waits.length ? waits[Math.floor(waits.length / 2)] : undefined,
+    busyShare: slotTime > 0 ? Math.min(1, running / slotTime) : 0,
+  };
+}
+
+const hour = 3_600_000;
+
+export interface HourShare {
+  from: number;
+  share: number;
+}
+
+// busyByHour is a machine's share of slot time spent running jobs, per hour, oldest first.
+export function busyByHour(jobs: Job[], agent: Agent, now: number, hours = 24): HourShare[] {
+  const runs = jobs.filter((j) => j.agentId === agent.id && j.startedAt).map((j) => bar(j, now));
+  return Array.from({ length: hours }, (_, i) => {
+    const from = now - (hours - i) * hour;
+    const used = runs.reduce((n, b) => n + overlap(b.start ?? 0, b.end, from, from + hour), 0);
+    return { from, share: agent.slots ? Math.min(1, used / (agent.slots * hour)) : 0 };
+  });
+}
+
+export const poolArch = (pools: Pool[], names: string[]) => [
+  ...new Set(pools.filter((p) => names.includes(p.name)).map((p) => p.arch)),
+];
+
+export const clock = (t: number | undefined) =>
+  t === undefined ? "" : new Date(t).toTimeString().slice(0, 5);
+
+export interface AgentCommand {
+  serverUrl: string;
+  token: string;
+  pools: string[];
+  slots: number;
+  image: string;
+}
+
+// agentCommand is the one command that starts an agent on a new machine. Blanks
+// the control plane doesn't know stay as placeholders for the operator to fill.
+export function agentCommand(c: AgentCommand): string {
+  return [
+    "docker run -d --name freelane-agent --restart always",
+    `  -e FREELANE_SERVER_URL=${c.serverUrl || "<agent address>"}`,
+    `  -e FREELANE_ENROLLMENT_TOKEN=${c.token}`,
+    `  -e FREELANE_POOLS=${c.pools.join(",")} -e FREELANE_SLOTS=${c.slots}`,
+    "  -v /var/run/docker.sock:/var/run/docker.sock",
+    "  -v freelane:/var/lib/freelane",
+    `  ${c.image || "ghcr.io/thoughts-on-things/freelane-agent:<version>"}`,
+  ].join(" \\\n");
 }

@@ -1,75 +1,73 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type { Tone } from "../fleet/derive";
-import { keyName } from "./keys";
 
-const toneBg: Record<Tone, string> = {
-  ok: "bg-ok text-ok",
-  attn: "bg-attn text-attn",
-  run: "bg-run text-run",
-};
+const toneText: Record<Tone, string> = { ok: "text-ok", attn: "text-attn", run: "text-run" };
+const toneBg: Record<Tone, string> = { ok: "bg-ok", attn: "bg-attn", run: "bg-run" };
 
-// Glyph is the tone of a verdict or problem. Only things that need a person pulse.
-export function Glyph({ tone, size = "sm" }: { tone: Tone; size?: "sm" | "lg" }) {
-  const box = size === "lg" ? "size-3.5 rounded-[4px]" : "size-[9px] rounded-[3px]";
+export const toneClass = (tone: Tone) => toneText[tone];
+
+// Dot is a state at a glance. Only what needs a person rings.
+export function Dot({ tone, quiet }: { tone: Tone | "off"; quiet?: boolean }) {
+  const color = tone === "off" ? "bg-faint" : `${toneBg[tone]} ${toneText[tone]}`;
+  const ring = tone === "attn" && !quiet ? "animate-ring" : "";
   return (
-    <span
-      aria-hidden
-      className={`inline-block shrink-0 rotate-45 ${box} ${toneBg[tone]} ${tone === "attn" ? "animate-pulse" : ""}`}
-    />
+    <span aria-hidden className={`inline-block size-2 shrink-0 rounded-full ${color} ${ring}`} />
   );
 }
 
-export function Kbd({ children, primary }: { children: ReactNode; primary?: boolean }) {
-  const look = primary
-    ? "border-ground/25 bg-ground/10 text-ground"
-    : "border-ink/15 bg-ink/5 text-ink/80";
+export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className={`rounded-[3px] border px-1.5 font-mono text-[11px] leading-[18px] ${look}`}>
+    <kbd className="num rounded-[5px] border border-ink/15 bg-ink/5 px-1.5 text-[11px] text-dim leading-[18px]">
       {children}
     </kbd>
   );
 }
 
-export const buttonClass = (primary?: boolean) =>
-  `inline-flex h-[30px] items-center gap-2 whitespace-nowrap rounded-[5px] border px-2.5 transition-colors duration-150 ${
-    primary
-      ? "border-transparent bg-attn text-ground hover:bg-attn/85"
-      : "border-ink/15 hover:border-ink/30 hover:bg-ink/5"
+export type ButtonLook = "primary" | "secondary" | "quiet";
+
+export const buttonClass = (look: ButtonLook = "secondary") =>
+  `inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-[9px] border px-3.5 font-medium text-[13.5px] transition-colors duration-150 disabled:opacity-50 ${
+    {
+      primary: "border-transparent bg-attn text-on-attn hover:bg-attn/85",
+      secondary: "border-ink/14 bg-ink/4 hover:border-ink/25 hover:bg-ink/8",
+      quiet: "border-transparent text-dim hover:bg-ink/6 hover:text-ink",
+    }[look]
   }`;
 
-type ActionProps = { hotkey: string; children: ReactNode; primary?: boolean } & (
-  | { to: LinkProps["to"]; params?: LinkProps["params"]; href?: never; onClick?: never }
-  | { href: string; to?: never; params?: never; onClick?: never }
-  | { onClick: () => void; to?: never; params?: never; href?: never }
-);
+type Target =
+  | { to: LinkProps["to"]; params?: LinkProps["params"]; search?: LinkProps["search"] }
+  | { href: string }
+  | { onClick: () => void };
 
-// Action is a button, route link or outside link, always labelled with its key.
-export function Action({ hotkey, children, primary, ...target }: ActionProps) {
-  const body = (
-    <>
-      <Kbd primary={primary}>{keyName(hotkey)}</Kbd>
-      {children}
-    </>
-  );
-  const className = buttonClass(primary);
-  if (target.href) {
+// Button is a button, a route link or an outside link that looks the same.
+export function Button({
+  look,
+  children,
+  ...target
+}: { look?: ButtonLook; children: ReactNode } & Target) {
+  const className = buttonClass(look);
+  if ("href" in target) {
     return (
       <a className={className} href={target.href} target="_blank" rel="noreferrer">
-        {body}
+        {children}
       </a>
     );
   }
-  if (target.to) {
+  if ("to" in target) {
     return (
-      <Link className={className} to={target.to} params={target.params}>
-        {body}
+      <Link className={className} to={target.to} params={target.params} search={target.search}>
+        {children}
       </Link>
     );
   }
   return (
     <button type="button" className={className} onClick={target.onClick}>
-      {body}
+      {children}
     </button>
   );
 }
+
+// inputClass styles every text field.
+export const inputClass =
+  "h-[38px] rounded-[9px] border border-ink/14 bg-ground/60 px-3 text-ink outline-none placeholder:text-faint focus:border-run";

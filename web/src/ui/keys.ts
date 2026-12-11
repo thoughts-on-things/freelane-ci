@@ -1,17 +1,25 @@
 import { useEffect, useRef } from "react";
 
-// Key is one keyboard action. The same list binds the keys and draws the Keybar.
+// Key is one keyboard action. The same list binds the keys and draws the shortcuts sheet.
 export interface Key {
-  keys: string[];
+  // A key such as "?", "mod+k" or "Escape", or a sequence such as "g m".
+  keys: string;
   label: string;
+  // Where the shortcuts sheet lists it.
+  group: "Anywhere" | "Lists" | "Actions";
   run: () => void;
 }
 
-const names: Record<string, string> = { Escape: "esc", Enter: "↵", "mod+k": "⌘K" };
+const names: Record<string, string> = { Escape: "Esc", Enter: "↵", mod: "⌘" };
 
-export const keyName = (key: string) => names[key] ?? key;
+// keyCaps splits a key into the caps to draw, such as ["G", "M"] or ["⌘", "K"].
+export const keyCaps = (keys: string) =>
+  keys.split(/[ +]/).map((k) => names[k] ?? (k.length === 1 ? k.toUpperCase() : k));
 
-function matches(event: KeyboardEvent, key: string): boolean {
+// A second key of a sequence must follow the first within this many milliseconds.
+const sequenceGap = 1200;
+
+function pressed(event: KeyboardEvent, key: string): boolean {
   if (key === "mod+k") return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   return event.key === key;
@@ -29,14 +37,28 @@ export function useKeys(keys: Key[]) {
   const current = useRef(keys);
   current.current = keys;
   useEffect(() => {
+    let prefix = "";
+    let prefixAt = 0;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || (typing(event.target) && !event.metaKey && !event.ctrlKey)) {
         return;
       }
-      const key = current.current.find((k) => k.keys.some((name) => matches(event, name)));
-      if (!key) return;
-      event.preventDefault();
-      key.run();
+      const fresh = event.timeStamp - prefixAt < sequenceGap ? prefix : "";
+      const key = current.current.find((k) => {
+        const parts = k.keys.split(" ");
+        if (parts.length === 1) return !fresh && pressed(event, k.keys);
+        return parts[0] === fresh && pressed(event, parts[1] ?? "");
+      });
+      prefix = "";
+      if (key) {
+        event.preventDefault();
+        key.run();
+        return;
+      }
+      if (current.current.some((k) => k.keys.startsWith(`${event.key} `))) {
+        prefix = event.key;
+        prefixAt = event.timeStamp;
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

@@ -36,7 +36,7 @@ func newServer(t *testing.T, limits Limits) *httptest.Server {
 	logger := slog.New(slog.DiscardHandler)
 	public, _ := url.Parse("https://ci.example.com")
 	guard := auth.New(auth.Config{PublicURL: public}, db, time.Now, logger)
-	services := console.New(db, noGitHub{}, github.NewOIDC(github.ActionsIssuer, public.String(), http.DefaultClient, time.Now), guard, time.Now, logger)
+	services := console.New(db, noGitHub{}, github.NewOIDC(github.ActionsIssuer, public.String(), http.DefaultClient, time.Now), guard, console.AgentSetup{}, time.Now, logger)
 	server := httptest.NewServer(Handler(db, dispatch.New(db, noGitHub{}, nil, time.Now, logger), services, guard, limits))
 	t.Cleanup(server.Close)
 	return server

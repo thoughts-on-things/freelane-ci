@@ -1,118 +1,100 @@
 import { useState } from "react";
-import { isLive, ms, nowVerdict } from "../fleet/derive";
-import { type Problem, Problem_Kind } from "../gen/freelane/v1/fleet_pb";
+import { duration, isFirstRun, lanes, mergeJobs, nowVerdict, rangeStats } from "../fleet/derive";
 import { useLive } from "../live";
-import { Action, buttonClass, Kbd } from "../ui/atoms";
-import { HeaderRow } from "../ui/FactRow";
-import type { Key } from "../ui/keys";
-import { Page } from "../ui/Page";
-import { Panel } from "../ui/Panel";
-import { ProblemRow } from "../ui/ProblemRow";
-import { clock, JobRow, PoolRow, poolsMeta } from "./rows";
+import { Page, Section } from "../ui/Page";
+import { Segmented } from "../ui/Segmented";
+import { FixCard } from "../views/FixCard";
+import { FlowMap } from "../views/FlowMap";
+import { useHistory } from "../views/history";
+import { Timeline } from "../views/Timeline";
+import { Setup } from "./Setup";
 
-const recentShown = 5;
+const ranges = { "30m": 30 * 60_000, "6h": 6 * 3_600_000, "24h": 24 * 3_600_000 } as const;
+type Range = keyof typeof ranges;
+const rangeWords: Record<Range, string> = {
+  "30m": "Last 30 minutes",
+  "6h": "Last 6 hours",
+  "24h": "Last 24 hours",
+};
 
-// What a person does about each problem, with the key that does it.
-function remedy(problem: Problem) {
-  return problem.kind === Problem_Kind.SLOW_START
-    ? {
-        hotkey: "o",
-        label: "open job",
-        to: "/jobs/$jobId" as const,
-        params: { jobId: String(problem.jobId) },
-      }
-    : { hotkey: "m", label: "see machines", to: "/machines" as const, params: undefined };
+function Stat({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="card flex-1 basis-[240px] px-5 py-4">
+      <div className="text-[12px] text-faint">{label}</div>
+      <div className="mt-0.5 font-semibold text-[22px]">
+        {value} <span className="font-normal text-[13px] text-dim">{note}</span>
+      </div>
+    </div>
+  );
 }
 
-// Now answers: does anything need me, and are the pools keeping up?
+// Now answers: does anything need me, where is every job, and how has it gone lately?
 export function NowPage() {
-  const { fleet, now, openPalette } = useLive();
-  const [recentOpen, setRecentOpen] = useState(false);
-  const live = fleet.jobs.filter(isLive);
-  const recent = fleet.jobs.filter((j) => !isLive(j)).slice(0, recentShown);
+  const { fleet, now } = useLive();
+  const [range, setRange] = useState<Range>("30m");
+  const history = useHistory(ranges[range]);
+  if (isFirstRun(fleet)) return <Setup />;
 
-  // One key per remedy; the first problem with it is the one the key acts on.
-  const remedies = new Map(
-    fleet.problems
-      .map((p) => remedy(p))
-      .reverse()
-      .map((r) => [r.hotkey, r] as const),
-  );
-  const keys: Key[] = [
-    ...[...remedies.values()].map((r) => {
-      return {
-        keys: [r.hotkey],
-        label: r.label,
-        run: () =>
-          document.querySelector<HTMLAnchorElement>(`[data-remedy="${r.hotkey}"] a`)?.click(),
-      };
-    }),
-    ...(recent.length
-      ? [{ keys: ["r"], label: "recent jobs", run: () => setRecentOpen((o) => !o) }]
-      : []),
-  ];
+  const from = now - ranges[range];
+  const jobs = mergeJobs(history.jobs ?? [], fleet.jobs);
+  const stats = rangeStats(jobs, fleet, from, now);
 
   return (
-    <Page
-      mode="now"
-      verdict={nowVerdict(fleet, now)}
-      keys={keys}
-      actions={
-        <button type="button" className={buttonClass()} onClick={openPalette}>
-          <Kbd>⌘K</Kbd>go to anything
-        </button>
-      }
-    >
-      {fleet.problems.length > 0 && (
-        <Panel title="needs you" count={fleet.problems.length} attn>
-          {fleet.problems.map((problem) => {
-            const r = remedy(problem);
-            return (
-              <ProblemRow
-                key={`${problem.kind}-${problem.pool}-${problem.agentId}-${problem.jobId}`}
-                title={problem.title}
-                since={`since ${clock(ms(problem.since))}`}
-                action={
-                  <span data-remedy={r.hotkey} className="contents">
-                    <Action hotkey={r.hotkey} to={r.to} params={r.params} primary>
-                      {r.label}
-                    </Action>
-                  </span>
-                }
-              >
-                {problem.detail}
-              </ProblemRow>
-            );
-          })}
-        </Panel>
-      )}
+    <Page verdict={nowVerdict(fleet, now)}>
+      {fleet.problems.map((problem) => (
+        <FixCard
+          key={`${problem.kind}-${problem.pool}-${problem.agentId}-${problem.jobId}`}
+          problem={problem}
+        />
+      ))}
 
-      {live.length > 0 && (
-        <Panel title="in progress">
-          <HeaderRow label="job" note="runner" value="time" />
-          {live.map((job) => (
-            <JobRow key={String(job.id)} job={job} now={now} />
-          ))}
-        </Panel>
-      )}
+      <Section
+        title="Right now"
+        hint="Jobs move left to right: queued, matched to a label, run in a machine's slot, done."
+      >
+        <FlowMap />
+      </Section>
 
-      <Panel title="pools" meta={poolsMeta(fleet)}>
-        {fleet.pools.map((pool) => (
-          <PoolRow key={pool.name} fleet={fleet} pool={pool} />
-        ))}
-        {recent.length > 0 && (
-          <button
-            type="button"
-            aria-expanded={recentOpen}
-            onClick={() => setRecentOpen((o) => !o)}
-            className="mt-1 self-start px-4 py-1 text-dim transition-colors hover:text-ink"
-          >
-            {recentOpen ? "[−] recent jobs" : `[+] recent jobs · ${recent.length}`}
-          </button>
-        )}
-        {recentOpen && <HeaderRow label="job" note="result" value="time" />}
-        {recentOpen && recent.map((job) => <JobRow key={String(job.id)} job={job} now={now} />)}
-      </Panel>
+      <Section
+        title={rangeWords[range]}
+        hint="Each bar is a job in a machine's slot. Hatching is time spent waiting for a machine."
+        aside={
+          <Segmented
+            label="Range"
+            options={Object.keys(ranges) as Range[]}
+            value={range}
+            onChange={setRange}
+            mono
+          />
+        }
+      >
+        <div className="card px-5 pt-4 pb-3">
+          {history.error && (
+            <p className="mb-3 text-[13px] text-attn">
+              Older jobs didn't load: {history.error}. Showing the live ones.
+            </p>
+          )}
+          <Timeline lanes={lanes(jobs, fleet, from, now)} from={from} now={now} />
+        </div>
+      </Section>
+
+      <div className="flex animate-rise flex-wrap gap-4">
+        <Stat
+          label={`Jobs, ${rangeWords[range].toLowerCase()}`}
+          value={String(stats.total)}
+          note={`${stats.passed} passed · ${stats.failed} failed · ${stats.live} in progress`}
+        />
+        <Stat
+          label="Typical wait for a machine"
+          value={stats.typicalWait === undefined ? "–" : duration(stats.typicalWait)}
+          note="from ready to running"
+        />
+        <Stat
+          label="Slots busy"
+          value={`${Math.round(stats.busyShare * 100)}%`}
+          note="of the online machines' time"
+        />
+      </div>
     </Page>
   );
 }

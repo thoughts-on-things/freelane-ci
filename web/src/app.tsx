@@ -5,22 +5,23 @@ import {
   Outlet,
   useNavigate,
 } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { signInPath } from "./api";
-import { jobState, ms } from "./fleet/derive";
+import { clock, jobState, jobTitle, ms, remedy, waitingJobs } from "./fleet/derive";
 import { useFleet } from "./fleet/store";
+import type { Problem } from "./gen/freelane/v1/fleet_pb";
 import { LiveContext } from "./live";
 import { AccessPage } from "./pages/Access";
 import { JobPage } from "./pages/Job";
 import { MachinesPage } from "./pages/Machines";
 import { NowPage } from "./pages/Now";
-import { clock } from "./pages/rows";
 import { useSession } from "./session";
-import { buttonClass } from "./ui/atoms";
-import { type Command, CommandPalette } from "./ui/CommandPalette";
-import { moveFocus, useKeys } from "./ui/keys";
+import { Button } from "./ui/atoms";
+import { type Command, CommandPalette, Shortcuts } from "./ui/CommandPalette";
+import { type Key, moveFocus, useKeys } from "./ui/keys";
 import { Page } from "./ui/Page";
 import { TopBar } from "./ui/TopBar";
+import { AddMachine } from "./views/AddMachine";
 
 function useTick(): number {
   const [now, setNow] = useState(Date.now);
@@ -34,102 +35,210 @@ function useTick(): number {
 function Root() {
   const { fleet, status, skew, reason } = useFleet();
   const session = useSession(status === "live");
+  const admin = session?.admin ?? false;
   const now = useTick() + skew;
   const navigate = useNavigate();
   const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  // Each opening mounts the sheet afresh; pool is the label it starts with.
+  const [adding, setAdding] = useState<{ n: number; pool?: string }>();
+  const addMachine = (pool?: string) => {
+    if (admin) setAdding((a) => ({ n: (a?.n ?? 0) + 1, pool }));
+  };
 
-  useKeys([
-    { keys: ["1"], label: "now", run: () => navigate({ to: "/" }) },
-    { keys: ["2"], label: "machines", run: () => navigate({ to: "/machines" }) },
-    { keys: ["3"], label: "access", run: () => navigate({ to: "/access" }) },
-    { keys: ["mod+k"], label: "command", run: () => setPalette(true) },
-    { keys: ["j"], label: "next", run: () => moveFocus(1) },
-    { keys: ["k"], label: "previous", run: () => moveFocus(-1) },
-  ]);
+  const top = fleet?.problems[0];
+  const fix = (problem: Problem) => {
+    if (!fleet) return;
+    const r = remedy(problem, fleet);
+    if (r.kind === "add-machine") addMachine(r.pool);
+    else if (r.kind === "open-job")
+      navigate({ to: "/jobs/$jobId", params: { jobId: String(r.jobId) } });
+    else if (r.kind === "docs") window.open(r.href, "_blank", "noreferrer");
+    else navigate({ to: "/machines" });
+  };
 
-  const commands = useMemo<Command[]>(
-    () => [
-      { id: "now", label: "go to now", hint: "1", run: () => navigate({ to: "/" }) },
+  const keys: Key[] = [
+    {
+      keys: "mod+k",
+      label: "Search or run a command",
+      group: "Anywhere",
+      run: () => setPalette(true),
+    },
+    {
+      keys: "?",
+      label: "Show keyboard shortcuts",
+      group: "Anywhere",
+      run: () => setShortcuts(true),
+    },
+    { keys: "g n", label: "Go to Now", group: "Anywhere", run: () => navigate({ to: "/" }) },
+    {
+      keys: "g m",
+      label: "Go to Machines",
+      group: "Anywhere",
+      run: () => navigate({ to: "/machines" }),
+    },
+    ...(admin
+      ? [
+          {
+            keys: "g a",
+            label: "Go to Access",
+            group: "Anywhere",
+            run: () => navigate({ to: "/access" }),
+          } as const,
+        ]
+      : []),
+    { keys: "j", label: "Next row", group: "Lists", run: () => moveFocus(1) },
+    { keys: "k", label: "Previous row", group: "Lists", run: () => moveFocus(-1) },
+    ...(top
+      ? [
+          {
+            keys: "f",
+            label: "Fix the top problem",
+            group: "Actions",
+            run: () => fix(top),
+          } as const,
+        ]
+      : []),
+    ...(admin
+      ? [{ keys: "a", label: "Add a machine", group: "Actions", run: () => addMachine() } as const]
+      : []),
+  ];
+  useKeys(keys);
+  const commands = fleet ? paletteCommands() : [];
+  function paletteCommands(): Command[] {
+    if (!fleet) return [];
+    const fixes: Command[] = fleet.problems.map((p, i) => {
+      const r = remedy(p, fleet);
+      return {
+        id: `fix-${i}`,
+        group: "Fix",
+        label: r.label,
+        hint: p.title,
+        keys: i === 0 ? "f" : undefined,
+        run: () => fix(p),
+      };
+    });
+    const places: Command[] = [
+      { id: "now", group: "Go to", label: "Now", keys: "g n", run: () => navigate({ to: "/" }) },
       {
         id: "machines",
-        label: "go to machines",
-        hint: "2",
+        group: "Go to",
+        label: "Machines",
+        keys: "g m",
         run: () => navigate({ to: "/machines" }),
       },
-      ...(session?.admin
+      ...(admin
         ? [
             {
-              id: "enroll",
-              label: "enroll an agent",
-              hint: "machines · e",
-              run: () => navigate({ to: "/machines" }),
-            },
-            {
               id: "access",
-              label: "go to access",
-              hint: "3",
+              group: "Go to",
+              label: "Access",
+              keys: "g a",
               run: () => navigate({ to: "/access" }),
-            },
+            } as const,
           ]
         : []),
-      ...(fleet?.jobs ?? []).map((job) => ({
+      ...fleet.pools.map(
+        (p): Command => ({
+          id: `label-${p.name}`,
+          group: "Go to",
+          label: p.name,
+          hint: `label · ${waitingJobs(fleet, p.name).length} waiting`,
+          run: () => navigate({ to: "/machines" }),
+        }),
+      ),
+      ...fleet.agents.map(
+        (a): Command => ({
+          id: `machine-${a.id}`,
+          group: "Go to",
+          label: a.name,
+          hint: `machine · ${a.online ? "online" : "offline"}`,
+          run: () => navigate({ to: "/machines" }),
+        }),
+      ),
+    ];
+    const actions: Command[] = admin
+      ? [
+          {
+            id: "add",
+            group: "Actions",
+            label: "Add a machine",
+            keys: "a",
+            run: () => addMachine(),
+          },
+        ]
+      : [];
+    const jobs = fleet.jobs.map(
+      (job): Command => ({
         id: `job-${job.id}`,
-        label: `${job.repository} · ${job.name}`,
+        group: "Jobs",
+        label: jobTitle(job),
         hint: `${jobState(job)} · ${clock(ms(job.finishedAt ?? job.startedAt ?? job.assignedAt ?? job.queuedAt))}`,
         run: () => navigate({ to: "/jobs/$jobId", params: { jobId: String(job.id) } }),
-      })),
-    ],
-    [fleet, navigate, session?.admin],
-  );
+      }),
+    );
+    return [...fixes, ...actions, ...places, ...jobs];
+  }
 
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <TopBar
         problems={fleet?.problems.length ?? 0}
         state={status}
         login={session?.login}
         signOutPath={session?.signOutPath}
-        admin={session?.admin}
+        admin={admin}
+        onSearch={() => setPalette(true)}
       />
-      <main className="mx-auto flex max-w-[1080px] flex-col gap-8 px-4 pt-9 pb-24 sm:px-6">
+      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-8 px-4 pt-10 pb-10 sm:px-8">
         {status === "signed-out" ? (
           <Page
-            mode="sign in"
             verdict={{
               tone: "attn",
-              title: "sign in",
-              tail: " to see the fleet.",
+              label: "Signed out",
+              title: "Sign in to see your runners",
               sub: reason ?? "",
             }}
             actions={
-              <a className={buttonClass(true)} href={signInPath}>
-                sign in
+              <a
+                className="inline-flex h-9 items-center rounded-[9px] bg-attn px-3.5 font-medium text-[13.5px] text-on-attn"
+                href={signInPath}
+              >
+                Sign in
               </a>
             }
           />
         ) : fleet ? (
           <LiveContext.Provider
-            value={{ fleet, now, session, openPalette: () => setPalette(true) }}
+            value={{ fleet, now, session, openPalette: () => setPalette(true), addMachine }}
           >
             <Outlet />
+            {adding && (
+              <AddMachine
+                key={adding.n}
+                pool={adding.pool}
+                open
+                onOpenChange={(open) => !open && setAdding(undefined)}
+              />
+            )}
           </LiveContext.Provider>
         ) : (
           <Page
-            mode="freelane"
             verdict={
               status === "offline"
                 ? {
                     tone: "attn",
-                    title: "can't reach the control plane",
-                    tail: ".",
-                    sub: "retrying. check that freelane-server is running.",
+                    label: "Offline",
+                    title: "Can't reach the control plane",
+                    sub: "Retrying. Check that freelane-server is running.",
                   }
-                : { tone: "run", title: "connecting", tail: "…", sub: "" }
+                : { tone: "run", label: "Connecting", title: "Connecting…", sub: "" }
             }
           />
         )}
       </main>
       <CommandPalette open={palette} onOpenChange={setPalette} commands={commands} />
+      <Shortcuts open={shortcuts} onOpenChange={setShortcuts} keys={keys} />
     </div>
   );
 }
@@ -145,8 +254,8 @@ export const router = createRouter({
   ]),
   defaultNotFoundComponent: () => (
     <Page
-      mode="404"
-      verdict={{ tone: "ok", title: "nothing here", tail: ".", sub: "press 1 for now." }}
+      verdict={{ tone: "ok", label: "Not found", title: "Nothing here", sub: "" }}
+      actions={<Button to="/">Go to Now</Button>}
     />
   ),
 });

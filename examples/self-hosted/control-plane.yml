@@ -28,6 +28,8 @@ services:
     environment:
       FREELANE_DATABASE_URL: postgres://freelane:${POSTGRES_PASSWORD}@postgres:5432/freelane
       FREELANE_PUBLIC_URL: https://ci.example.com
+      # The agents' TLS proxy in front of port 8080, written into Add machine's command.
+      FREELANE_AGENT_URL: https://agents.example.com
       FREELANE_APP_ID: ${FREELANE_APP_ID}
       FREELANE_APP_KEY: ${FREELANE_APP_KEY}
       FREELANE_AUTH: github

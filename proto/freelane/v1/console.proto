@@ -82,6 +82,10 @@ message CreateEnrollmentTokenResponse {
   // Shown once. It works a single time, before expires_at.
   string token = 1;
   google.protobuf.Timestamp expires_at = 2;
+  // The address agents dial, from FREELANE_AGENT_URL. Empty when unset.
+  string server_url = 3;
+  // The agent image published with this control plane's version. Empty for a build without one.
+  string agent_image = 4;
 }
 
 message RevokeAgentRequest {

@@ -65,7 +65,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		}
 	}
 	guard := auth.New(authCfg, db, time.Now, logger)
-	services := console.New(db, app, github.NewOIDC(github.ActionsIssuer, cfg.PublicURL.String(), client, time.Now), guard, time.Now, logger)
+	services := console.New(db, app, github.NewOIDC(github.ActionsIssuer, cfg.PublicURL.String(), client, time.Now), guard, cfg.AgentSetup, time.Now, logger)
 	handler := Handler(db, dispatch.New(db, app, arch, time.Now, logger), services, guard, limits)
 
 	// Background work must end before the database closes: the pool manager

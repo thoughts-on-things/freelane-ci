@@ -1,29 +1,42 @@
 # Dashboard
 
 `freelane-web` serves the dashboard for your [self-hosted pools](self-hosted-runners.md).
-It answers the questions GitHub's own pages don't: does anything need me, are
-the pools keeping up, and did a job wait on a pool or on itself.
+It answers the questions GitHub's own pages don't: does anything need me, is
+there enough room, and did a job wait on Freelane or on itself.
+
+It uses four words throughout: a **label** is what a workflow asks for in
+`runs-on` (a pool in `pools.yaml`), a **machine** runs the Freelane agent, a
+**slot** is room for one job on a machine, and a **job container** is the
+runner a slot starts for one job.
 
 | Screen | Question it answers |
 | --- | --- |
-| Now (`1`) | Does anything need me? Problems with their one action, jobs in progress, each pool's share of its capacity. |
-| Machines (`2`) | Is there enough capacity? Pools, agents and their runners. Admins enroll (`e`) and revoke agents here. |
-| Job | Did this job wait on the pool or on itself? Its time split into queued, waiting for a runner and running, with a link to its run on GitHub. |
-| Access (`3`, admins) | Who signed in, and who changed which machines run jobs? The audit log, and signing everyone out (`x`). |
+| Now | Does anything need me? Each problem as a card with its fix, a flow map of jobs moving from queued to a label to a machine's slots to finished, and a timeline of every slot over the last 30 minutes, 6 hours or 24 hours, with waiting time hatched. Before the first job it shows the setup steps left instead. |
+| Machines | Is there enough room? Each label with its limits, each machine with its slots and how busy it was. Admins add and remove machines here. |
+| Job | Did this job wait on Freelane or on itself? Its time split into queued on GitHub, waiting for a machine and running, with a link to its run on GitHub. |
+| Access (admins) | Who signed in, and who changed which machines run jobs? The audit log, and signing everyone out. |
 
-It flags these problems:
+**Add machine** creates a single-use token and writes the whole `docker run`
+command for the new machine, with the labels and slots picked, then waits for
+it to connect. The command names the agent image of the control plane's
+version and the address in `FREELANE_AGENT_URL`; without them it leaves
+placeholders to fill in.
+
+## Problems
 
 | Problem | What to do |
 | --- | --- |
-| **Pool is full:** jobs wait while the pool runs `max_runners` runners. | Raise `max_runners`, and slots on its agents. |
-| **No agent has room:** jobs wait and no online agent serving the pool has a free slot. | Enroll another agent for the pool, or raise `FREELANE_SLOTS`. |
-| **Runners are slow to start:** a job has waited two minutes with room in the pool. | Usually an image pull or an overloaded Docker host; check the agent's machine. |
-| **Agent is offline:** an agent stopped reporting. | Check the machine, or revoke the agent if it's gone. |
-| **Pool isn't listening:** no control plane replica holds the pool's listener. | Check that a server is running, and its logs for why the listener failed. |
+| **A label is at its limit:** jobs wait while the label runs `max_runners` jobs. | Raise `max_runners`, with enough machine slots to match. |
+| **No machine can run a label's jobs:** no online machine of its architecture serves it. | Add a machine for the label. |
+| **Machines for a label are full:** jobs wait and every slot serving it is busy. | Add a machine, or raise `FREELANE_SLOTS` on one. |
+| **A job is slow to start:** it has waited two minutes with room for it. | Usually an image pull or an overloaded Docker host; check the machine. |
+| **A machine is offline**, or hasn't connected since it was added. | Check the machine, or remove it if it's gone. |
+| **GitHub isn't sending a label's jobs:** no control plane replica holds its listener. | Check that a server is running, and its logs for why the listener failed. |
 
-Everything works from the keyboard: `1` and `2` switch screens, `j` and `k`
-step through rows, `↵` opens one, `⌘K` (or `Ctrl K`) finds any job or command,
-and each problem's action has its own key.
+Everything works from the keyboard. `?` lists the shortcuts: `g n`, `g m` and
+`g a` switch screens, `j` and `k` step through jobs, `↵` opens one, `f` opens
+the top problem's fix, `a` adds a machine, and `⌘K` (or `Ctrl K`) finds any
+job, label, machine or command.
 
 ## What it knows
 
@@ -45,14 +58,14 @@ the server.
 Both need `FREELANE_TRUSTED_PROXIES` on the server, set to web's addresses
 ([reverse proxies](security-model.md#behind-a-reverse-proxy)).
 
-Everyone signed in can view everything. Only admins enroll and revoke agents,
+Everyone signed in can view everything. Only admins add and remove machines,
 read the audit log and sign everyone out, because an enrolled machine receives
 the org's jobs and their secrets.
 
 A GitHub sign-in lasts 12 hours. Every 15 minutes GitHub confirms the user's
 membership and role again, so someone removed from the org or team is signed
 out by their next request, live views included, and a changed role applies
-then. To end every sign-in at once, an admin presses `x` on Access. Turn on
+then. To end every sign-in at once, an admin signs everyone out on Access. Turn on
 GitHub's "Require two-factor authentication" for the org to require 2FA:
 GitHub then removes members without it, and the next check signs them out.
 
@@ -62,7 +75,7 @@ header, which it always drops from clients. The server reads that header only
 from the web service. Put nothing between users and
 the proxy that could set the header.
 
-Requests that change something (enroll, revoke, sign out) must come from the
+Requests that change something (add or remove a machine, sign out) must come from the
 dashboard's own origin.
 
 ## Audit log
@@ -93,8 +106,8 @@ session cookie:
 
 | Service | What it does |
 | --- | --- |
-| `FleetService` | `Watch` streams the whole fleet now and after every change; `ListJobs` and `GetJob` read job history |
-| `AgentsService` | Creates enrollment tokens and revokes agents (admins) |
+| `FleetService` | `Watch` streams the whole fleet now and after every change; `ListJobs` (optionally only jobs active since a time) and `GetJob` read job history |
+| `AgentsService` | Creates enrollment tokens, with the agent address and image to put in the command, and revokes agents (admins) |
 | `SessionService` | Says who is signed in and whether they are an admin; `SignOutEveryone` ends every GitHub sign-in (admins) |
 | `AuditService` | Reads the audit log (admins) |
 | `CapacityService` | A pool's free slots, for the router; authenticated by a GitHub Actions OIDC token instead of a session |

@@ -4,6 +4,20 @@ import type { Page } from "@playwright/test";
 
 const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
 
+// firstRunFleet is a control plane that has just started: a label, no machine, no job yet.
+export function firstRunFleet() {
+  return {
+    pools: [
+      { name: "linux-arm64", scope: "my-org", arch: "arm64", maxRunners: 2, listening: true },
+    ],
+    agents: [],
+    runners: [],
+    jobs: [],
+    problems: [],
+    now: iso(0),
+  };
+}
+
 export function busyFleet() {
   return {
     pools: [
@@ -90,6 +104,7 @@ export function busyFleet() {
         runId: "7002",
         event: "push",
         runner: "linux-e5f6g7h8",
+        agentId: "a1",
         queuedAt: iso(100),
         assignedAt: iso(98),
         startedAt: iso(92),
@@ -103,6 +118,7 @@ export function busyFleet() {
         runId: "7001",
         event: "push",
         runner: "linux-a1b2c3d4",
+        agentId: "a1",
         queuedAt: iso(262),
         assignedAt: iso(260),
         startedAt: iso(255),
@@ -116,6 +132,7 @@ export function busyFleet() {
         runId: "7000",
         event: "push",
         runner: "linux-x9y8z7w6",
+        agentId: "a1",
         queuedAt: iso(600),
         assignedAt: iso(598),
         startedAt: iso(594),
@@ -126,9 +143,9 @@ export function busyFleet() {
     problems: [
       {
         kind: "KIND_AT_CAPACITY",
-        title: "linux is full",
+        title: "linux is at its limit of 2 jobs at once",
         detail:
-          "1 job waiting while all 2 runners are busy. Raise max_runners in the pools file to run more at once.",
+          "1 job waiting. Raise max_runners for linux in pools.yaml to run more at once, with enough machine slots to match.",
         since: iso(41),
         pool: "linux",
       },

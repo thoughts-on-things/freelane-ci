@@ -14,13 +14,21 @@ import {
   RunnerSchema,
 } from "../gen/freelane/v1/fleet_pb";
 import {
+  agentCommand,
+  busyByHour,
   duration,
   githubRunUrl,
   jobState,
   jobVerdict,
+  lanes,
   machinesVerdict,
+  mergeJobs,
   nowVerdict,
   phases,
+  rangeStats,
+  remedy,
+  setup,
+  slots,
 } from "./derive";
 
 const t0 = Date.UTC(2026, 11, 7, 9, 0, 0);
@@ -42,13 +50,17 @@ function job(fields: MessageInitShape<typeof JobSchema> = {}): Job {
 function fleet(fields: MessageInitShape<typeof FleetSchema> = {}): Fleet {
   return create(FleetSchema, {
     pools: [create(PoolSchema, { name: "pool", maxRunners: 4, arch: "amd64" })],
-    agents: [create(AgentSchema, { id: "a1", name: "box", slots: 4, online: true })],
+    agents: [
+      create(AgentSchema, { id: "a1", name: "box", slots: 2, online: true, pools: ["pool"] }),
+    ],
     ...fields,
   });
 }
 
-const busyRunner = (name: string, pool = "pool") =>
-  create(RunnerSchema, { name, pool, agentId: "a1", state: Runner_State.BUSY });
+const busyRunner = (name: string, pool = "pool", jobId = 0n) =>
+  create(RunnerSchema, { name, pool, agentId: "a1", state: Runner_State.BUSY, jobId });
+
+const minute = 60_000;
 
 describe("duration", () => {
   it.each([
@@ -75,19 +87,19 @@ describe("jobState", () => {
 });
 
 describe("phases", () => {
-  it("splits a finished job into its wait in GitHub, wait for a runner, and run", () => {
+  it("splits a finished job into its wait on GitHub, wait for a machine, and run", () => {
     const j = job({ startedAt: at(5), finishedAt: at(65) });
     expect(phases(j, t0 + 999_000)).toEqual([
-      { label: "queued in github", ms: 2000 },
-      { label: "waiting for a runner", ms: 3000 },
-      { label: "running", ms: 60_000 },
+      { label: "Queued on GitHub", ms: 2000 },
+      { label: "Waiting for a machine", ms: 3000 },
+      { label: "Running", ms: 60_000 },
     ]);
   });
 
   it("counts an unfinished phase up to now", () => {
     expect(phases(job(), t0 + 10_000)).toEqual([
-      { label: "queued in github", ms: 2000 },
-      { label: "waiting for a runner", ms: 8000 },
+      { label: "Queued on GitHub", ms: 2000 },
+      { label: "Waiting for a machine", ms: 8000 },
     ]);
   });
 });
@@ -106,97 +118,205 @@ describe("githubRunUrl", () => {
 });
 
 describe("nowVerdict", () => {
-  it("is quiet when nothing needs a person", () => {
-    const v = nowVerdict(fleet(), t0);
-    expect(v).toMatchObject({ tone: "ok", title: "all clear", tail: ". nothing needs you." });
+  it("is quiet when nothing runs", () => {
+    expect(nowVerdict(fleet(), t0)).toEqual({
+      tone: "ok",
+      label: "All clear",
+      title: "All quiet",
+      sub: "0 of 2 slots busy on 1 machine.",
+    });
   });
 
-  it("counts problems", () => {
-    const problems = [create(ProblemSchema, { kind: Problem_Kind.AT_CAPACITY })];
-    expect(nowVerdict(fleet({ problems }), t0)).toMatchObject({
+  it("leads with the longest wait when something needs a person", () => {
+    const problems = [create(ProblemSchema, { kind: Problem_Kind.NO_AGENT, title: "No machine" })];
+    const f = fleet({ problems, jobs: [job({ assignedAt: at(10) })] });
+    expect(nowVerdict(f, t0 + 51_000)).toMatchObject({
       tone: "attn",
-      title: "1 needs you",
+      title: "A job has waited 41s for a machine",
+      sub: "0 of 2 slots busy on 1 machine.",
     });
   });
 
-  it("sums up the pool with the longest wait", () => {
-    const f = fleet({
-      pools: [
-        create(PoolSchema, { name: "pool", maxRunners: 4, waiting: 1 }),
-        create(PoolSchema, { name: "large", maxRunners: 2 }),
-      ],
-      runners: [busyRunner("pool-a"), busyRunner("large-a", "large")],
-      jobs: [job({ id: 2n, startedAt: at(3) }), job({ id: 3n, assignedAt: at(10) })],
-    });
-    expect(nowVerdict(f, t0 + 51_000).sub).toBe(
-      "2 of 6 runners busy · 1 waiting · longest wait 41s",
-    );
+  it("names a lone problem without waiting jobs", () => {
+    const problems = [create(ProblemSchema, { title: "box is offline" })];
+    expect(nowVerdict(fleet({ problems }), t0).title).toBe("box is offline");
+  });
+
+  it("counts running jobs", () => {
+    const f = fleet({ runners: [busyRunner("r1")], jobs: [job({ startedAt: at(3) })] });
+    expect(nowVerdict(f, t0)).toMatchObject({ tone: "run", title: "1 job running" });
   });
 });
 
 describe("machinesVerdict", () => {
-  it("warns when a pool is full", () => {
+  it("names the labels no machine runs", () => {
     const f = fleet({
       pools: [
-        create(PoolSchema, { name: "pool", maxRunners: 2, waiting: 3 }),
-        create(PoolSchema, { name: "large", maxRunners: 2 }),
+        create(PoolSchema, { name: "pool", maxRunners: 2 }),
+        create(PoolSchema, { name: "arm", maxRunners: 2, waiting: 1 }),
       ],
-      runners: [busyRunner("r1"), busyRunner("r2")],
     });
-    expect(machinesVerdict(f)).toMatchObject({
+    expect(machinesVerdict(f)).toEqual({
       tone: "attn",
-      title: "2 of 4 busy",
-      tail: ". a pool is full.",
-      sub: "2 pools · 1 of 1 agent online",
+      label: "Machines",
+      title: "1 machine, 2 job slots",
+      sub: "Nothing runs arm jobs yet.",
     });
   });
 
-  it("asks for an agent when there is none", () => {
+  it("asks for a machine when there is none", () => {
     expect(machinesVerdict(fleet({ agents: [] }))).toMatchObject({
       tone: "attn",
-      title: "no agents",
-    });
-  });
-
-  it("says how much room is left", () => {
-    expect(machinesVerdict(fleet())).toMatchObject({
-      tone: "ok",
-      title: "0 of 4 busy",
-      tail: ". idle.",
+      title: "No machines yet",
     });
   });
 });
 
 describe("jobVerdict", () => {
-  it("blames nothing it cannot know when a job fails", () => {
-    const j = job({ runner: "pool-a", startedAt: at(5), finishedAt: at(65), result: "failed" });
+  it("puts a failure on the job when it got a machine quickly", () => {
+    const j = job({ agentId: "a1", startedAt: at(5), finishedAt: at(65), result: "failed" });
     expect(jobVerdict(j, fleet(), t0)).toEqual({
       tone: "attn",
-      title: "failed",
-      tail: " after 1m 00s",
-      sub: "pool-a picked it up in 3s. the cause is in the job's log on github.",
+      label: "Failed",
+      title: "Failed after 1m 00s",
+      sub: "It got a machine in 3s, so the cause is in the job. Its log is on GitHub.",
     });
   });
 
-  it("explains a wait on a full pool", () => {
-    const f = fleet({
-      pools: [create(PoolSchema, { name: "pool", maxRunners: 1 })],
-      runners: [busyRunner("r1")],
-    });
-    expect(jobVerdict(job(), f, t0 + 12_000)).toMatchObject({
+  it("blames Freelane when no machine runs the label", () => {
+    expect(jobVerdict(job(), fleet({ agents: [] }), t0 + 12_000)).toMatchObject({
       tone: "attn",
-      title: "waiting",
-      tail: " for a runner · 10s",
-      sub: "the pool is full. it starts when a runner frees up.",
+      title: "Held up by Freelane, not your code",
+      sub: "It has waited 10s because no machine runs pool jobs.",
     });
   });
 
-  it("follows a running job", () => {
-    const j = job({ runner: "pool-a", startedAt: at(5) });
-    expect(jobVerdict(j, fleet(), t0 + 65_000)).toMatchObject({
-      tone: "run",
-      title: "running",
-      tail: " on pool-a · 1m 00s",
+  it("explains a wait for a free slot", () => {
+    const f = fleet({ runners: [busyRunner("r1"), busyRunner("r2")] });
+    expect(jobVerdict(job(), f, t0 + 12_000)).toMatchObject({ title: "Waiting for a free slot" });
+  });
+
+  it("names the machine a job runs on", () => {
+    const j = job({ agentId: "a1", startedAt: at(5) });
+    expect(jobVerdict(j, fleet(), t0 + 65_000).title).toBe("Running on box for 1m 00s");
+  });
+});
+
+describe("slots", () => {
+  it("fills a machine's slots with its runners, busy first", () => {
+    const f = fleet({
+      runners: [
+        create(RunnerSchema, { name: "idle", agentId: "a1", state: Runner_State.IDLE }),
+        busyRunner("r1", "pool", 1n),
+      ],
+      jobs: [job({ startedAt: at(3) })],
     });
+    const agent = f.agents[0];
+    if (!agent) throw new Error("no agent");
+    expect(slots(f, agent).map((s) => [s.kind, s.job?.name])).toEqual([
+      ["busy", "test"],
+      ["ready", undefined],
+    ]);
+    expect(slots(fleet(), agent).map((s) => s.kind)).toEqual(["free", "free"]);
+  });
+});
+
+describe("remedy", () => {
+  it("offers a machine of the label's arch when none runs it", () => {
+    const f = fleet({ agents: [], pools: [create(PoolSchema, { name: "arm", arch: "arm64" })] });
+    const p = create(ProblemSchema, { kind: Problem_Kind.NO_AGENT, pool: "arm" });
+    expect(remedy(p, f)).toEqual({
+      kind: "add-machine",
+      label: "Add an arm64 machine",
+      pool: "arm",
+    });
+  });
+
+  it("opens a slow job", () => {
+    const p = create(ProblemSchema, { kind: Problem_Kind.SLOW_START, jobId: 7n });
+    expect(remedy(p, fleet())).toMatchObject({ kind: "open-job", jobId: 7n });
+  });
+});
+
+describe("setup", () => {
+  it("ticks off what is done and leaves the machine for last", () => {
+    const f = fleet({ agents: [], pools: [create(PoolSchema, { name: "pool", listening: true })] });
+    expect(setup(f).map((s) => s.done)).toEqual([true, true, true, false, false]);
+  });
+});
+
+describe("mergeJobs", () => {
+  it("keeps the live copy and sorts newest first", () => {
+    const old = job({ id: 1n, name: "old" });
+    const live = job({ id: 1n, name: "live" });
+    expect(mergeJobs([old, job({ id: 2n })], [live]).map((j) => [j.id, j.name])).toEqual([
+      [2n, "test"],
+      [1n, "live"],
+    ]);
+  });
+});
+
+describe("lanes", () => {
+  it("packs a machine's jobs into its slots and adds a lane for waiting jobs", () => {
+    const f = fleet();
+    const jobs = [
+      job({ id: 1n, agentId: "a1", startedAt: at(0), finishedAt: at(60) }),
+      job({ id: 2n, agentId: "a1", startedAt: at(30), finishedAt: at(90) }),
+      job({ id: 3n, agentId: "a1", startedAt: at(70), finishedAt: at(80) }),
+      job({ id: 4n }),
+    ];
+    const result = lanes(jobs, f, t0, t0 + 2 * minute);
+    expect(result.map((l) => [l.title, l.sub, l.bars.map((b) => b.job.id)])).toEqual([
+      ["box", "slot 1", [1n, 3n]],
+      ["box", "slot 2", [2n]],
+      ["pool", "waiting for a slot", [4n]],
+    ]);
+  });
+
+  it("leaves out jobs that ended before the range", () => {
+    const old = job({ agentId: "a1", startedAt: at(0), finishedAt: at(10) });
+    expect(lanes([old], fleet(), t0 + minute, t0 + 2 * minute)[0]?.bars).toEqual([]);
+  });
+});
+
+describe("rangeStats", () => {
+  it("counts results, the typical wait and how busy the slots were", () => {
+    const jobs = [
+      job({ id: 1n, agentId: "a1", startedAt: at(3), finishedAt: at(63), result: "succeeded" }),
+      job({ id: 2n, agentId: "a1", startedAt: at(12), finishedAt: at(72), result: "failed" }),
+    ];
+    expect(rangeStats(jobs, fleet(), t0, t0 + 2 * minute)).toEqual({
+      total: 2,
+      passed: 1,
+      failed: 1,
+      live: 0,
+      typicalWait: 10_000,
+      busyShare: 0.5,
+    });
+  });
+});
+
+describe("busyByHour", () => {
+  it("shares each hour's slot time out", () => {
+    const agent = fleet().agents[0];
+    if (!agent) throw new Error("no agent");
+    const run = job({ agentId: "a1", startedAt: at(0), finishedAt: at(3600) });
+    expect(busyByHour([run], agent, t0 + 2 * 3_600_000, 2).map((h) => h.share)).toEqual([0.5, 0]);
+  });
+});
+
+describe("agentCommand", () => {
+  it("writes the docker run line, leaving unknowns as placeholders", () => {
+    const line = agentCommand({
+      serverUrl: "",
+      token: "fle_1",
+      pools: ["a", "b"],
+      slots: 2,
+      image: "",
+    });
+    expect(line).toContain("FREELANE_SERVER_URL=<agent address>");
+    expect(line).toContain("FREELANE_ENROLLMENT_TOKEN=fle_1");
+    expect(line).toContain("FREELANE_POOLS=a,b -e FREELANE_SLOTS=2");
+    expect(line).toContain("freelane-agent:<version>");
   });
 });
