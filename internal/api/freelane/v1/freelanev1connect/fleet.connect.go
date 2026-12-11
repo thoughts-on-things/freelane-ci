@@ -35,12 +35,19 @@ const (
 const (
 	// FleetServiceWatchProcedure is the fully-qualified name of the FleetService's Watch RPC.
 	FleetServiceWatchProcedure = "/freelane.v1.FleetService/Watch"
+	// FleetServiceListJobsProcedure is the fully-qualified name of the FleetService's ListJobs RPC.
+	FleetServiceListJobsProcedure = "/freelane.v1.FleetService/ListJobs"
+	// FleetServiceGetJobProcedure is the fully-qualified name of the FleetService's GetJob RPC.
+	FleetServiceGetJobProcedure = "/freelane.v1.FleetService/GetJob"
 )
 
 // FleetServiceClient is a client for the freelane.v1.FleetService service.
 type FleetServiceClient interface {
-	// Watch sends the whole fleet now and again after every change.
+	// Watch sends the whole fleet now, after every change and every few seconds.
 	Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchResponse], error)
+	// ListJobs pages through job history, newest first.
+	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
+	GetJob(context.Context, *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error)
 }
 
 // NewFleetServiceClient constructs a client for the freelane.v1.FleetService service. By default,
@@ -60,12 +67,26 @@ func NewFleetServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(fleetServiceMethods.ByName("Watch")),
 			connect.WithClientOptions(opts...),
 		),
+		listJobs: connect.NewClient[v1.ListJobsRequest, v1.ListJobsResponse](
+			httpClient,
+			baseURL+FleetServiceListJobsProcedure,
+			connect.WithSchema(fleetServiceMethods.ByName("ListJobs")),
+			connect.WithClientOptions(opts...),
+		),
+		getJob: connect.NewClient[v1.GetJobRequest, v1.GetJobResponse](
+			httpClient,
+			baseURL+FleetServiceGetJobProcedure,
+			connect.WithSchema(fleetServiceMethods.ByName("GetJob")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // fleetServiceClient implements FleetServiceClient.
 type fleetServiceClient struct {
-	watch *connect.Client[v1.WatchRequest, v1.WatchResponse]
+	watch    *connect.Client[v1.WatchRequest, v1.WatchResponse]
+	listJobs *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
+	getJob   *connect.Client[v1.GetJobRequest, v1.GetJobResponse]
 }
 
 // Watch calls freelane.v1.FleetService.Watch.
@@ -73,10 +94,23 @@ func (c *fleetServiceClient) Watch(ctx context.Context, req *connect.Request[v1.
 	return c.watch.CallServerStream(ctx, req)
 }
 
+// ListJobs calls freelane.v1.FleetService.ListJobs.
+func (c *fleetServiceClient) ListJobs(ctx context.Context, req *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error) {
+	return c.listJobs.CallUnary(ctx, req)
+}
+
+// GetJob calls freelane.v1.FleetService.GetJob.
+func (c *fleetServiceClient) GetJob(ctx context.Context, req *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error) {
+	return c.getJob.CallUnary(ctx, req)
+}
+
 // FleetServiceHandler is an implementation of the freelane.v1.FleetService service.
 type FleetServiceHandler interface {
-	// Watch sends the whole fleet now and again after every change.
+	// Watch sends the whole fleet now, after every change and every few seconds.
 	Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchResponse]) error
+	// ListJobs pages through job history, newest first.
+	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
+	GetJob(context.Context, *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error)
 }
 
 // NewFleetServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -92,10 +126,26 @@ func NewFleetServiceHandler(svc FleetServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(fleetServiceMethods.ByName("Watch")),
 		connect.WithHandlerOptions(opts...),
 	)
+	fleetServiceListJobsHandler := connect.NewUnaryHandler(
+		FleetServiceListJobsProcedure,
+		svc.ListJobs,
+		connect.WithSchema(fleetServiceMethods.ByName("ListJobs")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fleetServiceGetJobHandler := connect.NewUnaryHandler(
+		FleetServiceGetJobProcedure,
+		svc.GetJob,
+		connect.WithSchema(fleetServiceMethods.ByName("GetJob")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/freelane.v1.FleetService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FleetServiceWatchProcedure:
 			fleetServiceWatchHandler.ServeHTTP(w, r)
+		case FleetServiceListJobsProcedure:
+			fleetServiceListJobsHandler.ServeHTTP(w, r)
+		case FleetServiceGetJobProcedure:
+			fleetServiceGetJobHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -107,4 +157,12 @@ type UnimplementedFleetServiceHandler struct{}
 
 func (UnimplementedFleetServiceHandler) Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.FleetService.Watch is not implemented"))
+}
+
+func (UnimplementedFleetServiceHandler) ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.FleetService.ListJobs is not implemented"))
+}
+
+func (UnimplementedFleetServiceHandler) GetJob(context.Context, *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.FleetService.GetJob is not implemented"))
 }

@@ -1,0 +1,60 @@
+# The Freelane control plane: Postgres, the server and the dashboard. Run it once, where agents and
+# your browser can reach it. Only the dashboard (port 3000) faces people: put it behind TLS at, for
+# example, https://ci.example.com. GitHub sign-in and the router's capacity reads go through it.
+# Secrets come from .env (never commit it): POSTGRES_PASSWORD, FREELANE_APP_ID, FREELANE_APP_KEY,
+# FREELANE_GITHUB_CLIENT_ID, FREELANE_GITHUB_CLIENT_SECRET, and the cache bucket's keys.
+# Pin image versions in production instead of :latest.
+name: freelane
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: freelane
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "freelane"]
+      interval: 5s
+
+  server:
+    image: ghcr.io/thoughts-on-things/freelane-server:latest
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FREELANE_DATABASE_URL: postgres://freelane:${POSTGRES_PASSWORD}@postgres:5432/freelane
+      FREELANE_PUBLIC_URL: https://ci.example.com
+      FREELANE_APP_ID: ${FREELANE_APP_ID}
+      FREELANE_APP_KEY: ${FREELANE_APP_KEY}
+      FREELANE_AUTH: github
+      FREELANE_GITHUB_CLIENT_ID: ${FREELANE_GITHUB_CLIENT_ID}
+      FREELANE_GITHUB_CLIENT_SECRET: ${FREELANE_GITHUB_CLIENT_SECRET}
+      FREELANE_GITHUB_ORG: my-org
+      # The actions cache. Leave these out to run without one.
+      FREELANE_CACHE_S3_ENDPOINT: https://s3.example.com
+      FREELANE_CACHE_S3_BUCKET: freelane-cache
+      FREELANE_CACHE_S3_ACCESS_KEY_ID: ${FREELANE_CACHE_S3_ACCESS_KEY_ID}
+      FREELANE_CACHE_S3_SECRET_ACCESS_KEY: ${FREELANE_CACHE_S3_SECRET_ACCESS_KEY}
+    volumes:
+      - ./pools.yaml:/etc/freelane/pools.yaml:ro
+    # Agents dial in here over TLS: your TLS proxy forwards https://agents.example.com here. Keep
+    # that address reachable only from your machines, such as on a private network.
+    ports:
+      - 127.0.0.1:8080:8080
+
+  web:
+    image: ghcr.io/thoughts-on-things/freelane-web:latest
+    restart: always
+    depends_on: [server]
+    environment:
+      FREELANE_SERVER_URL: http://server:8080
+    # Your TLS proxy forwards https://ci.example.com here.
+    ports:
+      - 127.0.0.1:3000:3000
+
+volumes:
+  postgres:

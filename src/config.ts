@@ -49,6 +49,18 @@ function validateProvider(path: string, id: string, provider: ProviderConfig): v
   if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
     throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
   }
+  if (provider.freelane_url !== undefined && !isHttpsUrl(provider.freelane_url)) {
+    throw new Error(`${path}: providers.${id}.freelane_url must be an https:// URL`);
+  }
+}
+
+function isHttpsUrl(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function validateJob(path: string, id: string, job: JobConfig): void {

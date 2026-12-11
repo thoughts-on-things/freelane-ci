@@ -3,7 +3,7 @@ import type { Fleet } from "./gen/freelane/v1/fleet_pb";
 
 export interface Live {
   fleet: Fleet;
-  // The daemon's time now, in milliseconds, ticking every second.
+  // The control plane's time now, in milliseconds, ticking every second.
   now: number;
   openPalette: () => void;
 }

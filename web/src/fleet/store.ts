@@ -1,18 +1,21 @@
 // A live view of the fleet: one Watch stream shared by every component, with
 // reconnects, exposed for useSyncExternalStore.
-import { type Client, createClient } from "@connectrpc/connect";
-import { createConnectTransport } from "@connectrpc/connect-web";
+import { type Client, Code, ConnectError } from "@connectrpc/connect";
 import { useSyncExternalStore } from "react";
-import { type Fleet, FleetService } from "../gen/freelane/v1/fleet_pb";
+import { fleetClient } from "../api";
+import type { Fleet, FleetService } from "../gen/freelane/v1/fleet_pb";
 import { ms } from "./derive";
 
-export type Status = "connecting" | "live" | "offline";
+// signed-out ends the watch: only signing in again helps.
+export type Status = "connecting" | "live" | "offline" | "signed-out";
 
 export interface FleetState {
   fleet?: Fleet;
   status: Status;
-  // The daemon's clock minus ours, in milliseconds.
+  // The control plane's clock minus ours, in milliseconds.
   skew: number;
+  // Why the control plane refused the viewer, once signed out.
+  reason?: string;
 }
 
 interface Options {
@@ -40,8 +43,13 @@ export function createFleetStore(client: Client<typeof FleetService>, { now, sle
           failures = 0;
           set({ fleet, status: "live", skew: (ms(fleet?.now) ?? now()) - now() });
         }
-      } catch {
-        // Every failure looks the same to a viewer: the daemon is unreachable for now.
+      } catch (error) {
+        const refused = ConnectError.from(error);
+        if (refused.code === Code.Unauthenticated) {
+          set({ status: "signed-out", reason: refused.rawMessage });
+          return;
+        }
+        // Every other failure looks the same to a viewer: the control plane is unreachable for now.
       }
       if (signal.aborted) return;
       set({ status: "offline" });
@@ -77,10 +85,7 @@ const sleep = (delay: number, signal: AbortSignal) =>
     });
   });
 
-const store = createFleetStore(
-  createClient(FleetService, createConnectTransport({ baseUrl: window.location.origin })),
-  { now: Date.now, sleep },
-);
+const store = createFleetStore(fleetClient, { now: Date.now, sleep });
 
 export function useFleet(): FleetState {
   return useSyncExternalStore(store.subscribe, store.getSnapshot);

@@ -15,45 +15,57 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/thoughts-on-things/freelane-ci/internal/autoscaler"
+	"github.com/thoughts-on-things/freelane-ci/internal/protocol"
 )
 
 const (
-	ownerLabel    = "dev.freelane.owner"
-	runnerIDLabel = "dev.freelane.runner-id"
+	agentLabel = "dev.freelane.agent"
+	poolLabel  = "dev.freelane.pool"
 )
 
-// Config describes the runner containers.
+// Config describes what every runner container on this node shares.
 type Config struct {
-	Image string
-	// Owner labels containers so List only sees this pool's runners. It must be
-	// unique per scale set across every daemon sharing the Docker host.
-	Owner string
-	// Network the runners join, for example one shared with a BuildKit daemon. Empty means Docker's default.
+	// Agent labels containers so List only sees this agent's runners.
+	Agent string
+	// Network the runners join, for example one shared with a BuildKit daemon
+	// and the cache. Empty means Docker's default bridge.
 	Network string
-	// NanoCPUs and Memory cap each runner. Zero means no limit.
-	NanoCPUs int64
-	Memory   int64
 	// Env adds KEY=value variables to every runner, such as the cache's ACTIONS_RESULTS_URL.
 	Env []string
 }
 
-// Backend implements autoscaler.Backend.
-type Backend struct {
+// Runner is a container to start.
+type Runner struct {
+	Name      string
+	Pool      string
+	Image     string
+	JITConfig string
+	// NanoCPUs and Memory cap the runner. Zero means no limit.
+	NanoCPUs int64
+	Memory   int64
+}
+
+// Container is a runner container that exists on the node.
+type Container struct {
+	Name string
+	Pool string
+	// Addr is the container's IP on the runners' network, empty until it runs.
+	Addr string
+}
+
+// Engine runs runners through the Docker Engine API.
+type Engine struct {
 	client *http.Client
 	base   string
 	cfg    Config
 }
 
-var _ autoscaler.Backend = (*Backend)(nil)
-
-// New returns a Backend that sends Engine API requests to base through client.
-func New(client *http.Client, base string, cfg Config) *Backend {
-	return &Backend{client: client, base: strings.TrimSuffix(base, "/"), cfg: cfg}
+// New returns an Engine that sends Engine API requests to base through client.
+func New(client *http.Client, base string, cfg Config) *Engine {
+	return &Engine{client: client, base: strings.TrimSuffix(base, "/"), cfg: cfg}
 }
 
 // UnixClient returns an HTTP client that dials the Engine's unix socket. Pair it with base "http://docker".
@@ -65,9 +77,9 @@ func UnixClient(socket string) *http.Client {
 	}}
 }
 
-// Pull fetches the runner image so the first job doesn't wait for it.
-func (b *Backend) Pull(ctx context.Context) error {
-	err := b.do(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {b.cfg.Image}}, nil, func(body io.Reader) error {
+// pull fetches an image.
+func (e *Engine) pull(ctx context.Context, image string) error {
+	err := e.do(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {image}}, nil, func(body io.Reader) error {
 		// The Engine answers 200 and reports pull failures inside the progress stream.
 		scanner := bufio.NewScanner(body)
 		for scanner.Scan() {
@@ -79,48 +91,83 @@ func (b *Backend) Pull(ctx context.Context) error {
 		return scanner.Err()
 	})
 	if err != nil {
-		return fmt.Errorf("pulling %s: %w", b.cfg.Image, err)
+		return fmt.Errorf("pulling %s: %w", image, err)
 	}
 	return nil
 }
 
-// Start creates and starts an unprivileged container that removes itself on exit.
-func (b *Backend) Start(ctx context.Context, r autoscaler.Runner) error {
+// Start creates and starts an unprivileged container that removes itself on
+// exit, pulling its image first when the node doesn't have it.
+func (e *Engine) Start(ctx context.Context, r Runner) error {
+	if !protocol.RunnerName.MatchString(r.Name) {
+		return fmt.Errorf("refusing to start %q: not a runner name", r.Name)
+	}
 	spec := map[string]any{
-		"Image": b.cfg.Image,
+		"Image": r.Image,
 		// The entrypoint unsets the JIT config before the job starts.
-		"Env": append([]string{"FREELANE_JIT_CONFIG=" + r.JITConfig}, b.cfg.Env...),
+		"Env": append([]string{"FREELANE_JIT_CONFIG=" + r.JITConfig}, e.cfg.Env...),
 		"Labels": map[string]string{
-			ownerLabel:    b.cfg.Owner,
-			runnerIDLabel: strconv.Itoa(r.ID),
+			agentLabel: e.cfg.Agent,
+			poolLabel:  r.Pool,
 		},
 		"HostConfig": map[string]any{
 			"AutoRemove":  true,
-			"NetworkMode": b.cfg.Network,
-			"NanoCpus":    b.cfg.NanoCPUs,
-			"Memory":      b.cfg.Memory,
+			"NetworkMode": e.cfg.Network,
+			"NanoCpus":    r.NanoCPUs,
+			"Memory":      r.Memory,
 			// Without raw sockets a job can't spoof another runner's address,
-			// which the cache uses to tell jobs apart. Ping still works.
+			// which the cache uses to tell runners apart. Ping still works.
 			"CapDrop": []string{"NET_RAW"},
 		},
 	}
-	if err := b.do(ctx, http.MethodPost, "/containers/create", url.Values{"name": {r.Name}}, spec, nil); err != nil {
+	create := func() error {
+		return e.do(ctx, http.MethodPost, "/containers/create", url.Values{"name": {r.Name}}, spec, nil)
+	}
+	err := create()
+	var status statusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		if err := e.pull(ctx, r.Image); err != nil {
+			return fmt.Errorf("creating container %s: %w", r.Name, err)
+		}
+		err = create()
+	}
+	if err != nil {
 		return fmt.Errorf("creating container %s: %w", r.Name, err)
 	}
-	if err := b.do(ctx, http.MethodPost, "/containers/"+r.Name+"/start", nil, nil, nil); err != nil {
-		// A created container that never started isn't auto-removed or listed, so
-		// clean it up even when ctx was canceled by shutdown.
+	if err := e.do(ctx, http.MethodPost, "/containers/"+r.Name+"/start", nil, nil, nil); err != nil {
+		// A created container that never started isn't auto-removed, so clean
+		// it up even when ctx was canceled by shutdown.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		return errors.Join(fmt.Errorf("starting container %s: %w", r.Name, err), b.Remove(cleanup, r.Name))
+		return errors.Join(fmt.Errorf("starting container %s: %w", r.Name, err), e.Remove(cleanup, r.Name))
 	}
 	return nil
 }
 
-// Remove force-removes a container. Already gone or being removed counts as done.
-func (b *Backend) Remove(ctx context.Context, name string) error {
-	err := b.do(ctx, http.MethodDelete, "/containers/"+name, url.Values{"force": {"true"}}, nil, nil)
+// Remove force-removes one of this agent's runner containers. Already gone or
+// being removed counts as done. Names come from the control plane, so any
+// other container, such as BuildKit next to the runners, is refused.
+func (e *Engine) Remove(ctx context.Context, name string) error {
+	if !protocol.RunnerName.MatchString(name) {
+		return fmt.Errorf("refusing to remove %q: not a runner name", name)
+	}
+	var info struct {
+		Config struct{ Labels map[string]string }
+	}
+	err := e.do(ctx, http.MethodGet, "/containers/"+name+"/json", nil, nil, func(body io.Reader) error {
+		return json.NewDecoder(body).Decode(&info)
+	})
 	var status statusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspecting container %s: %w", name, err)
+	}
+	if info.Config.Labels[agentLabel] != e.cfg.Agent {
+		return fmt.Errorf("refusing to remove %s: it isn't this agent's runner", name)
+	}
+	err = e.do(ctx, http.MethodDelete, "/containers/"+name, url.Values{"force": {"true"}}, nil, nil)
 	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.code == http.StatusConflict) {
 		return nil
 	}
@@ -130,9 +177,9 @@ func (b *Backend) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// List returns the running containers labelled with this owner.
-func (b *Backend) List(ctx context.Context) ([]autoscaler.Runner, error) {
-	filters, err := json.Marshal(map[string][]string{"label": {ownerLabel + "=" + b.cfg.Owner}})
+// List returns every container of this agent, running or not.
+func (e *Engine) List(ctx context.Context) ([]Container, error) {
+	filters, err := json.Marshal(map[string][]string{"label": {agentLabel + "=" + e.cfg.Agent}})
 	if err != nil {
 		return nil, fmt.Errorf("encoding filters: %w", err)
 	}
@@ -143,33 +190,32 @@ func (b *Backend) List(ctx context.Context) ([]autoscaler.Runner, error) {
 			Networks map[string]struct{ IPAddress string }
 		}
 	}
-	err = b.do(ctx, http.MethodGet, "/containers/json", url.Values{"filters": {string(filters)}}, nil, func(body io.Reader) error {
+	err = e.do(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"true"}, "filters": {string(filters)}}, nil, func(body io.Reader) error {
 		return json.NewDecoder(body).Decode(&containers)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing containers: %w", err)
 	}
-	runners := make([]autoscaler.Runner, 0, len(containers))
+	out := make([]Container, 0, len(containers))
 	for _, c := range containers {
 		if len(c.Names) == 0 {
 			continue
 		}
-		id, _ := strconv.Atoi(c.Labels[runnerIDLabel]) // 0 just skips deregistering
-		runners = append(runners, autoscaler.Runner{
+		out = append(out, Container{
 			Name: strings.TrimPrefix(c.Names[0], "/"),
-			ID:   id,
-			Addr: c.NetworkSettings.Networks[b.network()].IPAddress,
+			Pool: c.Labels[poolLabel],
+			Addr: c.NetworkSettings.Networks[e.network()].IPAddress,
 		})
 	}
-	return runners, nil
+	return out, nil
 }
 
 // network is the name Docker lists the runners' network under.
-func (b *Backend) network() string {
-	if b.cfg.Network == "" {
+func (e *Engine) network() string {
+	if e.cfg.Network == "" {
 		return "bridge"
 	}
-	return b.cfg.Network
+	return e.cfg.Network
 }
 
 type statusError struct {
@@ -183,7 +229,7 @@ func (e statusError) Error() string {
 
 // do sends a request, passes a successful response body to read (when set), and
 // turns any status of 300 or more into a statusError.
-func (b *Backend) do(ctx context.Context, method, path string, query url.Values, body any, read func(io.Reader) error) error {
+func (e *Engine) do(ctx context.Context, method, path string, query url.Values, body any, read func(io.Reader) error) error {
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -192,7 +238,7 @@ func (b *Backend) do(ctx context.Context, method, path string, query url.Values,
 		}
 		reader = bytes.NewReader(encoded)
 	}
-	target := b.base + path
+	target := e.base + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
@@ -203,7 +249,7 @@ func (b *Backend) do(ctx context.Context, method, path string, query url.Values,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := b.client.Do(req)
+	resp, err := e.client.Do(req)
 	if err != nil {
 		return err
 	}

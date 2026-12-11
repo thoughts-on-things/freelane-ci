@@ -5,17 +5,21 @@ const status: Record<Status, { label: string; dot: string }> = {
   connecting: { label: "connecting", dot: "bg-dim" },
   live: { label: "live", dot: "bg-run" },
   offline: { label: "reconnecting", dot: "bg-attn text-attn animate-pulse" },
+  "signed-out": { label: "signed out", dot: "bg-dim" },
 };
 
 // TopBar holds the numbered places; the number is the key.
 export function TopBar({
-  scope,
   problems,
   state,
+  login,
+  signOutPath,
 }: {
-  scope?: string;
   problems: number;
   state: Status;
+  login?: string;
+  // Empty when a proxy signs users in and out.
+  signOutPath?: string;
 }) {
   const tabs = [
     { to: "/", n: "1", label: "now", badge: problems || undefined },
@@ -27,10 +31,7 @@ export function TopBar({
         aria-label="Main"
         className="mx-auto flex h-12 max-w-[1080px] items-stretch gap-1 px-4 sm:px-6"
       >
-        <span className="mr-3 flex items-center font-semibold sm:mr-5">
-          freelane
-          {scope && <span className="hidden font-normal text-ink/45 sm:inline">@{scope}</span>}
-        </span>
+        <span className="mr-3 flex items-center font-semibold sm:mr-5">freelane</span>
         {tabs.map((tab) => (
           <Link
             key={tab.to}
@@ -50,6 +51,19 @@ export function TopBar({
           <span className={`size-1.5 rounded-full ${status[state].dot}`} />
           {status[state].label}
         </span>
+        {login && (
+          <span className="ml-4 hidden items-center gap-3 text-[12px] text-dim sm:flex">
+            {login}
+            {signOutPath && (
+              // A form, so signing out is a same-origin POST the control plane can trust.
+              <form method="post" action={signOutPath} className="contents">
+                <button type="submit" className="transition-colors hover:text-ink">
+                  sign out
+                </button>
+              </form>
+            )}
+          </span>
+        )}
       </nav>
     </header>
   );

@@ -11,10 +11,10 @@
 - GitHub Actions workflow migration
 - Config schema docs and examples
 - Self-hosted providers with capacity routing and public-repo guards
-- Ephemeral runner image and JIT broker for self-hosted pools
-- `freelaned` autoscaler: one runner container per job through GitHub runner scale sets
-- Live dashboard and API for the autoscaled pool
-- Built-in Actions cache for autoscaled pools, on disk or S3-compatible storage
+- Self-hosted pools: a control plane on Postgres and agents on amd64 and arm64
+  machines, one ephemeral runner container per job through GitHub runner scale sets
+- Live dashboard with GitHub or proxy sign-in, and its API
+- Built-in Actions cache for self-hosted pools on S3-compatible storage
 
 ## Next
 

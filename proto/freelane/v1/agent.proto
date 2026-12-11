@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package freelane.v1;
+
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1";
+
+// AgentService is how a node agent talks to the control plane. The agent opens
+// every connection, so a node needs no open ports. Every call but Enroll
+// carries the agent's credential as a bearer token.
+service AgentService {
+  // Enroll trades a single-use enrollment token for the agent's credential.
+  rpc Enroll(EnrollRequest) returns (EnrollResponse) {}
+  // Connect announces the agent and streams the commands it must carry out.
+  // The stream stays open; the agent reconnects whenever it ends.
+  rpc Connect(ConnectRequest) returns (stream ConnectResponse) {}
+  // Report sends the runner containers the agent is running and returns the
+  // ones it must remove. Agents report after every change and periodically.
+  rpc Report(ReportRequest) returns (ReportResponse) {}
+  // LookupCache finds the archive a job restores, as GitHub matches keys.
+  rpc LookupCache(LookupCacheRequest) returns (LookupCacheResponse) {}
+  // ReserveCache starts saving an archive and returns where to upload it.
+  rpc ReserveCache(ReserveCacheRequest) returns (ReserveCacheResponse) {}
+  // CommitCache makes an uploaded archive restorable.
+  rpc CommitCache(CommitCacheRequest) returns (CommitCacheResponse) {}
+}
+
+message EnrollRequest {
+  string token = 1;
+}
+
+message EnrollResponse {
+  string agent_id = 1;
+  string name = 2;
+  // Shown once. The control plane keeps only its hash.
+  string credential = 3;
+}
+
+message ConnectRequest {
+  // GOARCH of the host, such as amd64 or arm64.
+  string arch = 1;
+  // How many runners the agent runs at once, across all its pools.
+  int32 slots = 2;
+  // Names of the pools it serves.
+  repeated string pools = 3;
+  string version = 4;
+  // Whether the agent serves the actions cache to its runners.
+  bool cache = 5;
+}
+
+message ConnectResponse {
+  oneof command {
+    StartRunner start = 1;
+    RemoveRunner remove = 2;
+    // Sent every few seconds so proxies keep the stream open.
+    Ping ping = 3;
+  }
+}
+
+message StartRunner {
+  string name = 1;
+  string pool = 2;
+  // Single-use registration for this runner only.
+  string jit_config = 3;
+  string image = 4;
+  int64 nano_cpus = 5;
+  int64 memory_bytes = 6;
+}
+
+message RemoveRunner {
+  string name = 1;
+}
+
+message Ping {
+  // How long the agent may wait between reports before it counts as offline.
+  google.protobuf.Duration report_every = 1;
+}
+
+message ReportRequest {
+  // Names of every runner container the agent has, running or not.
+  repeated string runners = 1;
+  // Runners the agent could not start since its last report, so their slots
+  // free up at once.
+  repeated string failed = 2;
+  // Runners the agent is still starting, such as while it pulls their image.
+  // A starting runner the agent doesn't mention lost its start command.
+  repeated string starting = 3;
+}
+
+message ReportResponse {
+  // Containers the agent must remove: finished, unwanted or unknown.
+  repeated string remove = 1;
+}
+
+// CacheCaller identifies who calls the cache. The control plane takes the
+// repository from the job GitHub assigned to the runner, never from the agent.
+message CacheCaller {
+  string runner = 1;
+  // Ref scopes from the job's runtime token, which the agent checked with GitHub.
+  repeated string read_scopes = 2;
+  string write_scope = 3;
+  // GitHub's ID of the job the runtime token was issued to, from its scp
+  // claim. The control plane refuses the call unless it is the runner's job,
+  // so a token from another repository's job can't lend its scopes.
+  string job = 4;
+}
+
+message LookupCacheRequest {
+  CacheCaller caller = 1;
+  string key = 2;
+  repeated string restore_keys = 3;
+  string version = 4;
+}
+
+message LookupCacheResponse {
+  bool found = 1;
+  string matched_key = 2;
+  // A short-lived URL the runner downloads the archive from.
+  string download_url = 3;
+}
+
+message ReserveCacheRequest {
+  CacheCaller caller = 1;
+  string key = 2;
+  string version = 3;
+}
+
+message ReserveCacheResponse {
+  // False when the key and version exist or are being saved.
+  bool ok = 1;
+  int64 entry_id = 2;
+  // A short-lived URL the agent PUTs the whole archive to.
+  string upload_url = 3;
+  // The largest archive the upload URL takes.
+  int64 max_size_bytes = 4;
+}
+
+message CommitCacheRequest {
+  CacheCaller caller = 1;
+  int64 entry_id = 2;
+  int64 size_bytes = 3;
+}
+
+message CommitCacheResponse {}

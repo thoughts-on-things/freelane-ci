@@ -1,5 +1,5 @@
 import { type ReactNode, useContext } from "react";
-import { duration, ms, type Verdict as VerdictValue } from "../fleet/derive";
+import type { Verdict as VerdictValue } from "../fleet/derive";
 import { LiveContext } from "../live";
 import { Keybar } from "./Keybar";
 import { type Key, useKeys } from "./keys";
@@ -29,11 +29,7 @@ export function Page({
 }) {
   useKeys(keys);
   const live = useContext(LiveContext);
-  const started = ms(live?.fleet.startedAt);
-  const aside =
-    live && started !== undefined
-      ? `${live.fleet.pool?.name ?? "freelaned"} · up ${duration(live.now - started)} · ${new Date(live.now).toTimeString().slice(0, 8)}`
-      : undefined;
+  const aside = live ? new Date(live.now).toTimeString().slice(0, 8) : undefined;
   return (
     <>
       <div className="flex flex-wrap items-end gap-4">

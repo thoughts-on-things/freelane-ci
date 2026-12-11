@@ -1,10 +1,20 @@
 // Rows built from fleet data that more than one page shows.
 
 import type { ReactNode } from "react";
-import { busy, duration, isFull, type JobState, jobState, ms, type Tone } from "../fleet/derive";
-import type { Fleet, Job } from "../gen/freelane/v1/fleet_pb";
+import {
+  busy,
+  capacity,
+  count,
+  duration,
+  isFull,
+  type JobState,
+  jobState,
+  ms,
+  type Tone,
+  waiting,
+} from "../fleet/derive";
+import type { Fleet, Job, Pool } from "../gen/freelane/v1/fleet_pb";
 import { FactRow } from "../ui/FactRow";
-import { TrackRow } from "../ui/TrackRow";
 
 const tones: Partial<Record<JobState, Tone>> = { running: "run", failed: "attn" };
 
@@ -37,20 +47,31 @@ export function JobRow({ job, now }: { job: Job; now: number }) {
   );
 }
 
-export const peak = (fleet: Fleet) => `peak ${Math.max(0, ...fleet.busyPerMinute)} · last 60 min`;
-
-export function PoolTrack({ fleet }: { fleet: Fleet }) {
-  const max = Math.max(1, fleet.pool?.maxRunners ?? 0);
-  const full = fleet.waiting > 0 && isFull(fleet);
+// PoolRow is one pool's load: busy runners against the most it may run.
+export function PoolRow({ fleet, pool }: { fleet: Fleet; pool: Pool }) {
+  const b = busy(fleet, pool.name);
+  const max = capacity(fleet, pool.name);
+  const queued = waiting(fleet, pool.name);
+  const full = queued > 0 && isFull(fleet, pool.name);
+  const note = [pool.arch, pool.scope, queued > 0 ? `${queued} waiting` : ""]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <TrackRow
-      label={fleet.pool?.name ?? "pool"}
-      load={`${busy(fleet)}/${fleet.pool?.maxRunners ?? 0}`}
-      values={fleet.busyPerMinute.map((b) => Math.min(1, b / max))}
+    <FactRow
+      label={pool.name}
+      mark={
+        pool.listening ? <span className="text-ok">●</span> : <span className="text-attn">○</span>
+      }
+      note={note}
+      share={max ? Math.round((b / max) * 100) : 0}
       tone={full ? "attn" : "run"}
+      value={`${b}/${max}`}
     />
   );
 }
+
+export const poolsMeta = (fleet: Fleet) =>
+  `${busy(fleet)}/${capacity(fleet)} · ${count(fleet.pools.length, "pool")}`;
 
 export const clock = (t: number | undefined) =>
   t === undefined ? "" : new Date(t).toTimeString().slice(0, 5);

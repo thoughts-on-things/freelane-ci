@@ -14,8 +14,9 @@ rules apply to every change, by a person or an agent.
 - **Explicit over clever.** Clear names, early returns, no magic. A comment says
   why, never what. Delete dead code instead of commenting it out.
 - **Inject the outside world.** Pass clocks, HTTP clients, randomness and
-  filesystems in (see `fetchImpl` and `now` in `src/broker.ts`). Core logic stays
-  pure and testable without mocks of globals.
+  filesystems in (see `fetchImpl` in `src/self-hosted.ts` and `Now` in
+  `internal/cache`). Core logic stays pure and testable without mocks of
+  globals.
 - **Fail loudly and early.** Validate input at the boundary, return errors with
   context, and never swallow one. No silent fallbacks that hide misconfiguration.
 - **Secure by default.** Runner hosts execute untrusted code. Keep secrets out of
@@ -42,8 +43,8 @@ reproduces it. Don't skip, loosen or delete a test to get green.
 | Area | Tooling | Check |
 | --- | --- | --- |
 | Router action and `freelane` CLI (`src/`) | TypeScript, Node 22+, tsup, Vitest | `npm run check` |
-| Control plane daemon (`cmd/`, `internal/`) | Go, standard library first | `go test ./... && golangci-lint run` |
-| Dashboard (`web/`) | TypeScript, React, Vite, Vitest, Playwright | `npm run check` in `web/` |
+| Control plane and agent (`cmd/`, `internal/`) | Go, standard library first, Postgres | `go test -race ./... && golangci-lint run` |
+| Dashboard and web service (`web/`) | TypeScript, React, Vite, Vitest, Playwright; Node with no dependencies for `web/server` | `npm run check` in `web/` |
 | API contract (`proto/`) | Protobuf + Connect, generated with `buf` | `buf lint && buf generate` |
 
 `dist/` is committed for the GitHub Action. Rebuild it in the same commit as any
@@ -66,10 +67,10 @@ reproduces it. Don't skip, loosen or delete a test to get green.
 
 ## Decisions
 
-Record a choice that is costly to reverse (technology, protocol, data model) as
-an ADR in `docs/adr/NNNN-title.md`: context, options compared in a table,
-decision, why, costs. Link sources. Open it as `proposed`; once accepted, change
-it only by writing a new ADR that supersedes it.
+Record a choice that is costly to reverse (technology, protocol, data model) in
+`docs/decisions.md`: a short section with the decision, why, and its cost. Keep
+it current: change the section in the same PR as the code, and delete what no
+longer holds.
 
 ## Pull requests
 

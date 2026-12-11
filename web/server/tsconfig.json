@@ -1,0 +1,6 @@
+{
+  // Node runs the web service's TypeScript as is, which only works for syntax it can erase.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "erasableSyntaxOnly": true, "types": ["node"] },
+  "include": ["."]
+}

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file freelane/v1/fleet.proto.
  */
 export const file_freelane_v1_fleet: GenFile = /*@__PURE__*/
-  fileDesc("ChdmcmVlbGFuZS92MS9mbGVldC5wcm90bxILZnJlZWxhbmUudjEiDgoMV2F0Y2hSZXF1ZXN0IjIKDVdhdGNoUmVzcG9uc2USIQoFZmxlZXQYASABKAsyEi5mcmVlbGFuZS52MS5GbGVldCKZAgoFRmxlZXQSHwoEcG9vbBgBIAEoCzIRLmZyZWVsYW5lLnYxLlBvb2wSJAoHcnVubmVycxgCIAMoCzITLmZyZWVsYW5lLnYxLlJ1bm5lchIeCgRqb2JzGAMgAygLMhAuZnJlZWxhbmUudjEuSm9iEiYKCHByb2JsZW1zGAQgAygLMhQuZnJlZWxhbmUudjEuUHJvYmxlbRIXCg9idXN5X3Blcl9taW51dGUYBSADKAUSDwoHd2FpdGluZxgGIAEoBRIuCgpzdGFydGVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBInCgNub3cYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpwBCgRQb29sEgwKBG5hbWUYASABKAkSFAoMc2NhbGVfc2V0X2lkGAIgASgDEg0KBXNjb3BlGAMgASgJEhMKC21pbl9ydW5uZXJzGAQgASgFEhMKC21heF9ydW5uZXJzGAUgASgFEg8KB2JhY2tlbmQYBiABKAkSJgoIc2V0dGluZ3MYByADKAsyFC5mcmVlbGFuZS52MS5TZXR0aW5nIjQKB1NldHRpbmcSDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCRIMCgRoZWxwGAMgASgJIl8KBlJ1bm5lchIMCgRuYW1lGAEgASgJEgwKBGJ1c3kYAiABKAgSKQoFc2luY2UYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmpvYl9pZBgEIAEoAyLFAgoDSm9iEgoKAmlkGAEgASgDEhIKCnJlcG9zaXRvcnkYAiABKAkSEAoId29ya2Zsb3cYAyABKAkSDAoEbmFtZRgEIAEoCRIOCgZydW5faWQYBSABKAMSDQoFZXZlbnQYBiABKAkSDgoGcnVubmVyGAcgASgJEi0KCXF1ZXVlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLYXNzaWduZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnN0YXJ0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZyZXN1bHQYDCABKAki1QEKB1Byb2JsZW0SJwoEa2luZBgBIAEoDjIZLmZyZWVsYW5lLnYxLlByb2JsZW0uS2luZBINCgV0aXRsZRgCIAEoCRIOCgZkZXRhaWwYAyABKAkSKQoFc2luY2UYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmpvYl9pZBgFIAEoAyJHCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIUChBLSU5EX0FUX0NBUEFDSVRZEAESEwoPS0lORF9TTE9XX1NUQVJUEAIyUgoMRmxlZXRTZXJ2aWNlEkIKBVdhdGNoEhkuZnJlZWxhbmUudjEuV2F0Y2hSZXF1ZXN0GhouZnJlZWxhbmUudjEuV2F0Y2hSZXNwb25zZSIAMAFCT1pNZ2l0aHViLmNvbS90aG91Z2h0cy1vbi10aGluZ3MvZnJlZWxhbmUtY2kvaW50ZXJuYWwvYXBpL2ZyZWVsYW5lL3YxO2ZyZWVsYW5ldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChdmcmVlbGFuZS92MS9mbGVldC5wcm90bxILZnJlZWxhbmUudjEiDgoMV2F0Y2hSZXF1ZXN0IjIKDVdhdGNoUmVzcG9uc2USIQoFZmxlZXQYASABKAsyEi5mcmVlbGFuZS52MS5GbGVldCLkAQoFRmxlZXQSIAoFcG9vbHMYASADKAsyES5mcmVlbGFuZS52MS5Qb29sEiIKBmFnZW50cxgCIAMoCzISLmZyZWVsYW5lLnYxLkFnZW50EiQKB3J1bm5lcnMYAyADKAsyEy5mcmVlbGFuZS52MS5SdW5uZXISHgoEam9icxgEIAMoCzIQLmZyZWVsYW5lLnYxLkpvYhImCghwcm9ibGVtcxgFIAMoCzIULmZyZWVsYW5lLnYxLlByb2JsZW0SJwoDbm93GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLNAQoEUG9vbBIMCgRuYW1lGAEgASgJEg0KBXNjb3BlGAIgASgJEhQKDHNjYWxlX3NldF9pZBgDIAEoAxIMCgRhcmNoGAQgASgJEg0KBWltYWdlGAUgASgJEhEKCW5hbm9fY3B1cxgGIAEoAxIUCgxtZW1vcnlfYnl0ZXMYByABKAMSEwoLbWluX3J1bm5lcnMYCCABKAUSEwoLbWF4X3J1bm5lcnMYCSABKAUSDwoHd2FpdGluZxgKIAEoBRIRCglsaXN0ZW5pbmcYCyABKAgi3wEKBUFnZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEYXJjaBgDIAEoCRINCgVzbG90cxgEIAEoBRINCgVwb29scxgFIAMoCRIPCgd2ZXJzaW9uGAYgASgJEg0KBWNhY2hlGAcgASgIEg4KBm9ubGluZRgIIAEoCBIwCgxsYXN0X3NlZW5fYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmNyZWF0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpYCCgZSdW5uZXISDAoEbmFtZRgBIAEoCRIMCgRwb29sGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEigKBXN0YXRlGAQgASgOMhkuZnJlZWxhbmUudjEuUnVubmVyLlN0YXRlEikKBXNpbmNlGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZqb2JfaWQYBiABKAMieQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIRCg1TVEFURV9QRU5ESU5HEAESEgoOU1RBVEVfU1RBUlRJTkcQAhIOCgpTVEFURV9JRExFEAMSDgoKU1RBVEVfQlVTWRAEEhIKDlNUQVRFX1JFTU9WSU5HEAUi5QIKA0pvYhIKCgJpZBgBIAEoAxIMCgRwb29sGAIgASgJEhIKCnJlcG9zaXRvcnkYAyABKAkSEAoId29ya2Zsb3cYBCABKAkSDAoEbmFtZRgFIAEoCRIOCgZydW5faWQYBiABKAMSDQoFZXZlbnQYByABKAkSDgoGcnVubmVyGAggASgJEhAKCGFnZW50X2lkGAkgASgJEi0KCXF1ZXVlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLYXNzaWduZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnN0YXJ0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZyZXN1bHQYDiABKAkiuQIKB1Byb2JsZW0SJwoEa2luZBgBIAEoDjIZLmZyZWVsYW5lLnYxLlByb2JsZW0uS2luZBINCgV0aXRsZRgCIAEoCRIOCgZkZXRhaWwYAyABKAkSKQoFc2luY2UYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBHBvb2wYBSABKAkSEAoIYWdlbnRfaWQYBiABKAkSDgoGam9iX2lkGAcgASgDIooBCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIUChBLSU5EX0FUX0NBUEFDSVRZEAESEQoNS0lORF9OT19BR0VOVBACEhMKD0tJTkRfU0xPV19TVEFSVBADEhYKEktJTkRfQUdFTlRfT0ZGTElORRAEEhYKEktJTkRfTk9UX0xJU1RFTklORxAFIloKD0xpc3RKb2JzUmVxdWVzdBIMCgRwb29sGAEgASgJEhIKCnJlcG9zaXRvcnkYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiSwoQTGlzdEpvYnNSZXNwb25zZRIeCgRqb2JzGAEgAygLMhAuZnJlZWxhbmUudjEuSm9iEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIbCg1HZXRKb2JSZXF1ZXN0EgoKAmlkGAEgASgDIi8KDkdldEpvYlJlc3BvbnNlEh0KA2pvYhgBIAEoCzIQLmZyZWVsYW5lLnYxLkpvYjLiAQoMRmxlZXRTZXJ2aWNlEkIKBVdhdGNoEhkuZnJlZWxhbmUudjEuV2F0Y2hSZXF1ZXN0GhouZnJlZWxhbmUudjEuV2F0Y2hSZXNwb25zZSIAMAESSQoITGlzdEpvYnMSHC5mcmVlbGFuZS52MS5MaXN0Sm9ic1JlcXVlc3QaHS5mcmVlbGFuZS52MS5MaXN0Sm9ic1Jlc3BvbnNlIgASQwoGR2V0Sm9iEhouZnJlZWxhbmUudjEuR2V0Sm9iUmVxdWVzdBobLmZyZWVsYW5lLnYxLkdldEpvYlJlc3BvbnNlIgBCT1pNZ2l0aHViLmNvbS90aG91Z2h0cy1vbi10aGluZ3MvZnJlZWxhbmUtY2kvaW50ZXJuYWwvYXBpL2ZyZWVsYW5lL3YxO2ZyZWVsYW5ldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message freelane.v1.WatchRequest
@@ -45,58 +45,42 @@ export const WatchResponseSchema: GenMessage<WatchResponse> = /*@__PURE__*/
   messageDesc(file_freelane_v1_fleet, 1);
 
 /**
- * Fleet is everything freelaned knows since it started. It keeps no history
- * across restarts.
+ * Fleet is the live state of every pool and agent.
  *
  * @generated from message freelane.v1.Fleet
  */
 export type Fleet = Message<"freelane.v1.Fleet"> & {
   /**
-   * @generated from field: freelane.v1.Pool pool = 1;
+   * @generated from field: repeated freelane.v1.Pool pools = 1;
    */
-  pool?: Pool | undefined;
+  pools: Pool[];
 
   /**
-   * @generated from field: repeated freelane.v1.Runner runners = 2;
+   * @generated from field: repeated freelane.v1.Agent agents = 2;
+   */
+  agents: Agent[];
+
+  /**
+   * @generated from field: repeated freelane.v1.Runner runners = 3;
    */
   runners: Runner[];
 
   /**
    * Waiting and running jobs, then the most recent finished ones, newest first.
    *
-   * @generated from field: repeated freelane.v1.Job jobs = 3;
+   * @generated from field: repeated freelane.v1.Job jobs = 4;
    */
   jobs: Job[];
 
   /**
-   * @generated from field: repeated freelane.v1.Problem problems = 4;
+   * @generated from field: repeated freelane.v1.Problem problems = 5;
    */
   problems: Problem[];
 
   /**
-   * Most runners busy in each of the last 60 minutes, oldest first. Minutes
-   * before the daemon started are left out.
+   * The control plane's clock when it sent this, so clients can correct for skew.
    *
-   * @generated from field: repeated int32 busy_per_minute = 5;
-   */
-  busyPerMinute: number[];
-
-  /**
-   * Jobs GitHub has assigned to the pool that no runner has picked up yet.
-   *
-   * @generated from field: int32 waiting = 6;
-   */
-  waiting: number;
-
-  /**
-   * @generated from field: google.protobuf.Timestamp started_at = 7;
-   */
-  startedAt?: Timestamp | undefined;
-
-  /**
-   * The daemon's clock when it sent this, so clients can correct for skew.
-   *
-   * @generated from field: google.protobuf.Timestamp now = 8;
+   * @generated from field: google.protobuf.Timestamp now = 6;
    */
   now?: Timestamp | undefined;
 };
@@ -109,7 +93,7 @@ export const FleetSchema: GenMessage<Fleet> = /*@__PURE__*/
   messageDesc(file_freelane_v1_fleet, 2);
 
 /**
- * Pool is the runner scale set and how its runners are made.
+ * Pool is one runner scale set: a runs-on label and how its runners are made.
  *
  * @generated from message freelane.v1.Pool
  */
@@ -120,38 +104,62 @@ export type Pool = Message<"freelane.v1.Pool"> & {
   name: string;
 
   /**
-   * @generated from field: int64 scale_set_id = 2;
-   */
-  scaleSetId: bigint;
-
-  /**
    * The org login or owner/name the scale set is registered to.
    *
-   * @generated from field: string scope = 3;
+   * @generated from field: string scope = 2;
    */
   scope: string;
 
   /**
-   * @generated from field: int32 min_runners = 4;
+   * @generated from field: int64 scale_set_id = 3;
+   */
+  scaleSetId: bigint;
+
+  /**
+   * GOARCH its runners need, such as amd64 or arm64.
+   *
+   * @generated from field: string arch = 4;
+   */
+  arch: string;
+
+  /**
+   * @generated from field: string image = 5;
+   */
+  image: string;
+
+  /**
+   * @generated from field: int64 nano_cpus = 6;
+   */
+  nanoCpus: bigint;
+
+  /**
+   * @generated from field: int64 memory_bytes = 7;
+   */
+  memoryBytes: bigint;
+
+  /**
+   * @generated from field: int32 min_runners = 8;
    */
   minRunners: number;
 
   /**
-   * @generated from field: int32 max_runners = 5;
+   * @generated from field: int32 max_runners = 9;
    */
   maxRunners: number;
 
   /**
-   * @generated from field: string backend = 6;
+   * Jobs GitHub assigned to the pool that no runner has picked up yet.
+   *
+   * @generated from field: int32 waiting = 10;
    */
-  backend: string;
+  waiting: number;
 
   /**
-   * How the pool is configured, in the variables that set it.
+   * Whether a control plane replica is listening for its jobs.
    *
-   * @generated from field: repeated freelane.v1.Setting settings = 7;
+   * @generated from field: bool listening = 11;
    */
-  settings: Setting[];
+  listening: boolean;
 };
 
 /**
@@ -162,30 +170,65 @@ export const PoolSchema: GenMessage<Pool> = /*@__PURE__*/
   messageDesc(file_freelane_v1_fleet, 3);
 
 /**
- * @generated from message freelane.v1.Setting
+ * @generated from message freelane.v1.Agent
  */
-export type Setting = Message<"freelane.v1.Setting"> & {
+export type Agent = Message<"freelane.v1.Agent"> & {
   /**
-   * @generated from field: string name = 1;
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
    */
   name: string;
 
   /**
-   * @generated from field: string value = 2;
+   * @generated from field: string arch = 3;
    */
-  value: string;
+  arch: string;
 
   /**
-   * @generated from field: string help = 3;
+   * @generated from field: int32 slots = 4;
    */
-  help: string;
+  slots: number;
+
+  /**
+   * @generated from field: repeated string pools = 5;
+   */
+  pools: string[];
+
+  /**
+   * @generated from field: string version = 6;
+   */
+  version: string;
+
+  /**
+   * @generated from field: bool cache = 7;
+   */
+  cache: boolean;
+
+  /**
+   * @generated from field: bool online = 8;
+   */
+  online: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_seen_at = 9;
+   */
+  lastSeenAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 10;
+   */
+  createdAt?: Timestamp | undefined;
 };
 
 /**
- * Describes the message freelane.v1.Setting.
- * Use `create(SettingSchema)` to create a new message.
+ * Describes the message freelane.v1.Agent.
+ * Use `create(AgentSchema)` to create a new message.
  */
-export const SettingSchema: GenMessage<Setting> = /*@__PURE__*/
+export const AgentSchema: GenMessage<Agent> = /*@__PURE__*/
   messageDesc(file_freelane_v1_fleet, 4);
 
 /**
@@ -198,21 +241,29 @@ export type Runner = Message<"freelane.v1.Runner"> & {
   name: string;
 
   /**
-   * @generated from field: bool busy = 2;
+   * @generated from field: string pool = 2;
    */
-  busy: boolean;
+  pool: string;
 
   /**
-   * When freelaned first saw the runner.
-   *
-   * @generated from field: google.protobuf.Timestamp since = 3;
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: freelane.v1.Runner.State state = 4;
+   */
+  state: Runner_State;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp since = 5;
    */
   since?: Timestamp | undefined;
 
   /**
    * The job it is running, when busy.
    *
-   * @generated from field: int64 job_id = 4;
+   * @generated from field: int64 job_id = 6;
    */
   jobId: bigint;
 };
@@ -223,6 +274,49 @@ export type Runner = Message<"freelane.v1.Runner"> & {
  */
 export const RunnerSchema: GenMessage<Runner> = /*@__PURE__*/
   messageDesc(file_freelane_v1_fleet, 5);
+
+/**
+ * @generated from enum freelane.v1.Runner.State
+ */
+export enum Runner_State {
+  /**
+   * @generated from enum value: STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Placed on an agent, not yet started.
+   *
+   * @generated from enum value: STATE_PENDING = 1;
+   */
+  PENDING = 1,
+
+  /**
+   * @generated from enum value: STATE_STARTING = 2;
+   */
+  STARTING = 2,
+
+  /**
+   * @generated from enum value: STATE_IDLE = 3;
+   */
+  IDLE = 3,
+
+  /**
+   * @generated from enum value: STATE_BUSY = 4;
+   */
+  BUSY = 4,
+
+  /**
+   * @generated from enum value: STATE_REMOVING = 5;
+   */
+  REMOVING = 5,
+}
+
+/**
+ * Describes the enum freelane.v1.Runner.State.
+ */
+export const Runner_StateSchema: GenEnum<Runner_State> = /*@__PURE__*/
+  enumDesc(file_freelane_v1_fleet, 5, 0);
 
 /**
  * @generated from message freelane.v1.Job
@@ -236,67 +330,77 @@ export type Job = Message<"freelane.v1.Job"> & {
   id: bigint;
 
   /**
+   * @generated from field: string pool = 2;
+   */
+  pool: string;
+
+  /**
    * owner/name
    *
-   * @generated from field: string repository = 2;
+   * @generated from field: string repository = 3;
    */
   repository: string;
 
   /**
    * Workflow file name, such as ci.yml.
    *
-   * @generated from field: string workflow = 3;
+   * @generated from field: string workflow = 4;
    */
   workflow: string;
 
   /**
-   * @generated from field: string name = 4;
+   * @generated from field: string name = 5;
    */
   name: string;
 
   /**
-   * @generated from field: int64 run_id = 5;
+   * @generated from field: int64 run_id = 6;
    */
   runId: bigint;
 
   /**
-   * @generated from field: string event = 6;
+   * @generated from field: string event = 7;
    */
   event: string;
 
   /**
-   * @generated from field: string runner = 7;
+   * @generated from field: string runner = 8;
    */
   runner: string;
 
   /**
-   * @generated from field: google.protobuf.Timestamp queued_at = 8;
+   * @generated from field: string agent_id = 9;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp queued_at = 10;
    */
   queuedAt?: Timestamp | undefined;
 
   /**
-   * When GitHub handed the job to this pool.
+   * When GitHub handed the job to the pool.
    *
-   * @generated from field: google.protobuf.Timestamp assigned_at = 9;
+   * @generated from field: google.protobuf.Timestamp assigned_at = 11;
    */
   assignedAt?: Timestamp | undefined;
 
   /**
    * When a runner picked it up.
    *
-   * @generated from field: google.protobuf.Timestamp started_at = 10;
+   * @generated from field: google.protobuf.Timestamp started_at = 12;
    */
   startedAt?: Timestamp | undefined;
 
   /**
-   * @generated from field: google.protobuf.Timestamp finished_at = 11;
+   * @generated from field: google.protobuf.Timestamp finished_at = 13;
    */
   finishedAt?: Timestamp | undefined;
 
   /**
    * GitHub's result once finished, such as succeeded, failed or canceled.
    *
-   * @generated from field: string result = 12;
+   * @generated from field: string result = 14;
    */
   result: string;
 };
@@ -333,9 +437,17 @@ export type Problem = Message<"freelane.v1.Problem"> & {
   since?: Timestamp | undefined;
 
   /**
-   * The job it is about, when there is one.
-   *
-   * @generated from field: int64 job_id = 5;
+   * @generated from field: string pool = 5;
+   */
+  pool: string;
+
+  /**
+   * @generated from field: string agent_id = 6;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: int64 job_id = 7;
    */
   jobId: bigint;
 };
@@ -357,18 +469,39 @@ export enum Problem_Kind {
   UNSPECIFIED = 0,
 
   /**
-   * Jobs wait because every runner the pool may start is busy.
+   * Jobs wait because the pool runs as many runners as it may.
    *
    * @generated from enum value: KIND_AT_CAPACITY = 1;
    */
   AT_CAPACITY = 1,
 
   /**
+   * Jobs wait because no online agent serving the pool has a free slot.
+   *
+   * @generated from enum value: KIND_NO_AGENT = 2;
+   */
+  NO_AGENT = 2,
+
+  /**
    * A job waits for a runner although the pool has room.
    *
-   * @generated from enum value: KIND_SLOW_START = 2;
+   * @generated from enum value: KIND_SLOW_START = 3;
    */
-  SLOW_START = 2,
+  SLOW_START = 3,
+
+  /**
+   * An agent stopped reporting.
+   *
+   * @generated from enum value: KIND_AGENT_OFFLINE = 4;
+   */
+  AGENT_OFFLINE = 4,
+
+  /**
+   * No control plane replica is listening for the pool's jobs.
+   *
+   * @generated from enum value: KIND_NOT_LISTENING = 5;
+   */
+  NOT_LISTENING = 5,
 }
 
 /**
@@ -378,13 +511,109 @@ export const Problem_KindSchema: GenEnum<Problem_Kind> = /*@__PURE__*/
   enumDesc(file_freelane_v1_fleet, 7, 0);
 
 /**
- * FleetService is what freelaned reports about its runner pool.
+ * @generated from message freelane.v1.ListJobsRequest
+ */
+export type ListJobsRequest = Message<"freelane.v1.ListJobsRequest"> & {
+  /**
+   * Empty for every pool.
+   *
+   * @generated from field: string pool = 1;
+   */
+  pool: string;
+
+  /**
+   * owner/name, empty for every repository.
+   *
+   * @generated from field: string repository = 2;
+   */
+  repository: string;
+
+  /**
+   * @generated from field: int32 page_size = 3;
+   */
+  pageSize: number;
+
+  /**
+   * From the previous response; empty for the first page.
+   *
+   * @generated from field: string page_token = 4;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message freelane.v1.ListJobsRequest.
+ * Use `create(ListJobsRequestSchema)` to create a new message.
+ */
+export const ListJobsRequestSchema: GenMessage<ListJobsRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_fleet, 8);
+
+/**
+ * @generated from message freelane.v1.ListJobsResponse
+ */
+export type ListJobsResponse = Message<"freelane.v1.ListJobsResponse"> & {
+  /**
+   * @generated from field: repeated freelane.v1.Job jobs = 1;
+   */
+  jobs: Job[];
+
+  /**
+   * Empty on the last page.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message freelane.v1.ListJobsResponse.
+ * Use `create(ListJobsResponseSchema)` to create a new message.
+ */
+export const ListJobsResponseSchema: GenMessage<ListJobsResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_fleet, 9);
+
+/**
+ * @generated from message freelane.v1.GetJobRequest
+ */
+export type GetJobRequest = Message<"freelane.v1.GetJobRequest"> & {
+  /**
+   * @generated from field: int64 id = 1;
+   */
+  id: bigint;
+};
+
+/**
+ * Describes the message freelane.v1.GetJobRequest.
+ * Use `create(GetJobRequestSchema)` to create a new message.
+ */
+export const GetJobRequestSchema: GenMessage<GetJobRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_fleet, 10);
+
+/**
+ * @generated from message freelane.v1.GetJobResponse
+ */
+export type GetJobResponse = Message<"freelane.v1.GetJobResponse"> & {
+  /**
+   * @generated from field: freelane.v1.Job job = 1;
+   */
+  job?: Job | undefined;
+};
+
+/**
+ * Describes the message freelane.v1.GetJobResponse.
+ * Use `create(GetJobResponseSchema)` to create a new message.
+ */
+export const GetJobResponseSchema: GenMessage<GetJobResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_fleet, 11);
+
+/**
+ * FleetService is what the dashboard reads. Every call needs a signed-in user.
  *
  * @generated from service freelane.v1.FleetService
  */
 export const FleetService: GenService<{
   /**
-   * Watch sends the whole fleet now and again after every change.
+   * Watch sends the whole fleet now, after every change and every few seconds.
    *
    * @generated from rpc freelane.v1.FleetService.Watch
    */
@@ -392,6 +621,24 @@ export const FleetService: GenService<{
     methodKind: "server_streaming";
     input: typeof WatchRequestSchema;
     output: typeof WatchResponseSchema;
+  },
+  /**
+   * ListJobs pages through job history, newest first.
+   *
+   * @generated from rpc freelane.v1.FleetService.ListJobs
+   */
+  listJobs: {
+    methodKind: "unary";
+    input: typeof ListJobsRequestSchema;
+    output: typeof ListJobsResponseSchema;
+  },
+  /**
+   * @generated from rpc freelane.v1.FleetService.GetJob
+   */
+  getJob: {
+    methodKind: "unary";
+    input: typeof GetJobRequestSchema;
+    output: typeof GetJobResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_freelane_v1_fleet, 0);

@@ -1,187 +1,204 @@
 # Self-hosted runners
 
-Freelane runs ephemeral self-hosted runners: every job gets a fresh container
-that registers with a single-use just-in-time (JIT) config, runs that one job
-and exits. There are two ways to run a pool:
+Freelane runs ephemeral self-hosted runners on your own machines: every job gets
+a fresh container that registers with a single-use just-in-time (JIT) config,
+runs that one job and is removed.
 
-| Pool | How it works | Use it when |
-| --- | --- | --- |
-| [Autoscaled](#3a-run-an-autoscaled-pool) | `freelaned` starts a runner container for each job GitHub assigns to the pool and removes it afterwards | You have a Docker host |
-| [Fixed](#3b-run-a-fixed-pool) | A set number of runner replicas restart after every job | Your platform gives you no Docker socket, such as a PaaS |
+A deployment has one control plane and an agent on each machine:
+
+```text
+GitHub ──scale sets──▶ freelane-server ◀──outbound stream── freelane-agent ──▶ runner containers
+                        │      ▲                             (one per machine,
+                     Postgres  │                              amd64 or arm64)
+                               └── freelane-web ◀── you, and the router's capacity reads
+```
 
 | Image | What it does |
 | --- | --- |
-| `ghcr.io/thoughts-on-things/freelane-daemon` | `freelaned`, the autoscaler. Holds the GitHub App key and starts runner containers. |
-| `ghcr.io/thoughts-on-things/freelane-broker` | Fixed pools: holds the GitHub App key and hands each runner a JIT config. |
-| `ghcr.io/thoughts-on-things/freelane-runner` | The official `actions-runner` image plus an entrypoint that gets one JIT config, runs one job and exits. |
+| `ghcr.io/thoughts-on-things/freelane-server` | The control plane. Holds the GitHub App key, listens for every pool's jobs, places runners on agents. |
+| `ghcr.io/thoughts-on-things/freelane-agent` | Runs one machine's runner containers. Holds no GitHub credentials. |
+| `ghcr.io/thoughts-on-things/freelane-web` | The [dashboard](dashboard.md), and the deployment's one public address. |
+| `ghcr.io/thoughts-on-things/freelane-runner` | The official `actions-runner` image plus an entrypoint that runs one job. |
 
-Every image is published for `linux/amd64` and `linux/arm64`, so Docker pulls the
-one that matches the host. On an arm64 host, set the provider's `arch` to
-`arm64`.
+Every image is published for `linux/amd64` and `linux/arm64`, so Docker pulls
+the one that matches the host. Pools say which architecture they need, and only
+agents on matching machines run them, so one deployment can mix both.
 
-Pair the pool with a [`self_hosted` provider](providers.md#self-hosted) so
-workflows use it only while it has a free runner and fall back to hosted
-providers otherwise.
-
-The pool only makes outbound HTTPS calls to GitHub. It needs no published ports,
-domains or inbound access. An autoscaled pool can also serve `actions/cache`
-next to the runners ([Actions cache](cache.md)).
+The design and its trade-offs are in [Decisions](decisions.md#control-plane-and-agents).
 
 ## 1. Create the GitHub App
 
 Create an App owned by your organization with these permissions:
 
-- **Organization: Self-hosted runners** read and write. Write registers JIT
-  runners and the autoscaler's scale set. Read lets the router see live runner
-  state.
-- **Repository: Actions** read, for usage history in the router.
+- **Organization: Self-hosted runners** read and write, to register each pool's
+  scale set and its runners.
+- **Organization: Members** read, to check that people signing in to the
+  dashboard belong to the org.
 - **Repository: Metadata** read (always on).
 
-It needs no webhook, callback URL or events. Install it on the private
-repositories that should use the pool, then generate a private key.
+Under **Identifying and authorizing users**, set the callback URL to your
+dashboard's address plus `/auth/callback`, for example
+`https://ci.example.com/auth/callback`, and generate a client secret. It needs
+no webhook or events. Install it on the private repositories that should use
+the pools, then generate a private key.
 
-For repository runners instead of org runners, use Repository: Administration
-read and write, and set `FREELANE_REPO` instead of `FREELANE_ORG`. Personal
-accounts can only use repository runners.
+For pools scoped to one repository instead of the org, add Repository:
+Administration read and write. Personal accounts can only use repository
+pools.
 
 ## 2. Keep public repositories out
 
 In Organization settings, Actions, Runner groups, keep **Allow public
-repositories** off for the group the pool joins (Default, ID 1, unless you set
-`FREELANE_RUNNER_GROUP_ID`). This is GitHub's default. Freelane also refuses
-to route public repositories and fork pull requests to a `self_hosted`
-provider, but the runner group setting is what stops a workflow that hardcodes
-the labels.
+repositories** off for the group the pools join (Default, ID 1, unless a pool
+sets `runner_group_id`). This is GitHub's default. The router also refuses to
+route public repositories and fork pull requests to a self-hosted provider, and
+the control plane refuses capacity reads from public repositories, but the
+runner group setting is what stops a workflow that hardcodes the label.
 
-## 3a. Run an autoscaled pool
+## 3. Run the control plane
 
-`freelaned` registers a [runner scale set](https://github.com/actions/scaleset)
-named `FREELANE_SCALE_SET` and long-polls GitHub for the jobs assigned to it.
-For each job it starts a runner container with a fresh JIT config, up to
-`FREELANE_MAX_RUNNERS`, and removes the container when the job completes. It
-removes spare idle runners when jobs are cancelled and replaces runners that
-exit before taking a job. Nothing runs while the pool is idle unless you set
-`FREELANE_MIN_RUNNERS`.
+[`examples/self-hosted/control-plane.yml`](../examples/self-hosted/control-plane.yml)
+runs Postgres, `freelane-server` and `freelane-web`. Put the web service behind
+TLS at your public address. Agents connect to the server's port 8080 over TLS
+too, so put a TLS proxy in front of it at a second address, such as
+`https://agents.example.com`, reachable only from your machines (a private
+network or a tailnet with Tailscale Serve both work).
 
-[`examples/self-hosted/autoscaler.yml`](../examples/self-hosted/autoscaler.yml)
-runs `freelaned` and a BuildKit daemon that the runners share.
+`freelane-server`:
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
+| `FREELANE_DATABASE_URL` | yes | Postgres URL |
+| `FREELANE_PUBLIC_URL` | yes | The dashboard's address, such as `https://ci.example.com`. `https` unless it's `localhost`. |
 | `FREELANE_APP_ID` | yes | App ID |
 | `FREELANE_APP_KEY` | yes | App private key (PEM). Literal `\n` sequences are accepted. |
-| `FREELANE_ORG` or `FREELANE_REPO` | one | Organization login, or `owner/name` |
-| `FREELANE_SCALE_SET` | yes | Scale set name, which is also the only label its runners have, for example `freelane-pool` |
-| `FREELANE_MAX_RUNNERS` | no | Most runners at once, default 1 |
-| `FREELANE_MIN_RUNNERS` | no | Idle runners kept warm, default 0 |
-| `FREELANE_RUNNER_GROUP_ID` | no | Runner group, default 1 |
-| `FREELANE_RUNNER_IMAGE` | no | Runner image, default `ghcr.io/thoughts-on-things/freelane-runner:latest` |
-| `FREELANE_RUNNER_NETWORK` | no | Docker network the runners join, for example one shared with BuildKit |
-| `FREELANE_RUNNER_CPUS` | no | CPU cap per runner, for example `2` |
-| `FREELANE_RUNNER_MEMORY` | no | Memory cap per runner, for example `3g` |
-| `DOCKER_HOST` | no | Engine socket, default `unix:///var/run/docker.sock` |
-| `FREELANE_DASHBOARD_ADDR` | no | Where the [dashboard](dashboard.md) listens, default `127.0.0.1:7878` (`:7878` in the image) |
-| `FREELANE_CACHE_URL` | no | Serve `actions/cache` to the runners from `freelaned`, at this address. See [Actions cache](cache.md). |
+| `FREELANE_AUTH` | yes | `github` or `proxy` ([Dashboard](dashboard.md#sign-in)) |
+| `FREELANE_GITHUB_CLIENT_ID`, `FREELANE_GITHUB_CLIENT_SECRET` | with `github` | The App's client ID and secret |
+| `FREELANE_GITHUB_ORG` | with `github` | Org whose members may sign in |
+| `FREELANE_GITHUB_TEAM` | no | Only members of this team slug may sign in |
+| `FREELANE_TRUSTED_PROXIES` | with `proxy` | Addresses or CIDRs of the web service, the only peers whose user the server takes |
+| `FREELANE_POOLS_FILE` | no | Pools file, default `/etc/freelane/pools.yaml` |
+| `FREELANE_POOLS_YAML` | no | The pools file's content, instead of a file |
+| `FREELANE_LISTEN` | no | Listen address, default `:8080` |
+| `FREELANE_JOB_RETENTION_DAYS` | no | Job history kept, default 90 |
+| `FREELANE_CACHE_S3_*` | no | The [Actions cache](cache.md) bucket |
 
-Workflows target a scale set by its name alone, so the provider's `labels` are
-just that name. Mark the provider `autoscaled` and match `max_concurrency` to
-`FREELANE_MAX_RUNNERS`:
+`freelane-web`:
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `FREELANE_SERVER_URL` | yes | Where it reaches the server, such as `http://server:8080` |
+| `FREELANE_LISTEN` | no | Listen address, default `:3000` |
+| `FREELANE_PROXY_USER_HEADER`, `FREELANE_TRUSTED_PROXIES` | with proxy sign-in | The header your sign-in proxy names the user in, and that proxy's addresses. The header is dropped from anyone else. |
+
+You can run more than one server replica against the same database. Each pool
+is listened to by one replica at a time under a lease, and another takes over
+within 30 seconds if it stops.
+
+## 4. Define pools
+
+Each pool is one GitHub [runner scale set](https://github.com/actions/scaleset).
+Its name is the only label its runners carry, so workflows target it with
+`runs-on: <name>`. See [`examples/self-hosted/pools.yaml`](../examples/self-hosted/pools.yaml)
+and the [schema](../schemas/pools.schema.json).
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `scope` | yes | Org login, or `owner/name` for one repository |
+| `max_runners` | yes | Most runners at once, across every agent |
+| `min_runners` | no | Idle runners kept warm, default 0 |
+| `arch` | no | `amd64` (default) or `arm64` |
+| `image` | no | Runner image, default the runner built with the server (`freelane-runner:<server version>`). Required when the server is a development build. |
+| `cpus`, `memory` | no | Caps per runner, such as `2` and `4g` |
+| `runner_group_id` | no | Runner group, default 1 |
+
+The server reads the file at start; restart it to apply a change. A pool
+removed from the file stops getting runners, and its scale set is deleted from
+GitHub. So is the old one of a pool whose `scope` or `runner_group_id` changes.
+
+Machines pull an image only when they don't have it, so give `image` a fixed
+tag: a moving tag such as `:latest` stays at whatever version was pulled first.
+
+## 5. Enroll agents
+
+On each machine, run [`examples/self-hosted/agent.yml`](../examples/self-hosted/agent.yml).
+In the dashboard, open machines and press `e` to create a single-use enrollment
+token for it; it expires after an hour. The agent trades it for its own
+credential, saved in its state volume, so later restarts need no token.
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `FREELANE_SERVER_URL` | yes | The server's `https` address. `http` is accepted only for `localhost`. |
+| `FREELANE_ENROLLMENT_TOKEN` | first start | The token from the dashboard |
+| `FREELANE_POOLS` | yes | Comma-separated pools this machine serves; each must match its architecture |
+| `FREELANE_SLOTS` | no | Runners at once on this machine, across its pools, default 1 |
+| `FREELANE_RUNNER_NETWORK` | no | Docker network the runners join, for example one shared with BuildKit |
+| `FREELANE_RUNNER_ENV_<NAME>` | no | Sets `<NAME>` in every runner, such as `FREELANE_RUNNER_ENV_BUILDKIT_HOST`. Never put secrets here: jobs can read them. |
+| `FREELANE_CACHE_URL` | no | Serve the [Actions cache](cache.md) to this machine's runners, at this address on the runners' network |
+| `FREELANE_STATE_DIR` | no | Where the credential is kept, default `/var/lib/freelane` |
+| `DOCKER_HOST` | no | Engine socket, default `unix:///var/run/docker.sock` |
+
+Runner images are pulled the first time a machine needs them. To retire a
+machine, revoke it in the dashboard: its credential stops working and its
+runners are forgotten. To bring it back, delete its state volume and enroll it
+again.
+
+When the agent stops, its runners finish their jobs, and the next agent on the
+machine adopts them. The agent needs the host's Docker socket, which gives it
+control of the host. Runners never get the socket, the agent's credential or
+the App key. Each one only receives its own JIT config, which the entrypoint
+removes from the environment before the job starts.
+
+## 6. Route jobs to a pool
+
+Pair each pool with a [`self_hosted` provider](providers.md#self-hosted) so
+workflows use it only while it has room and fall back to hosted providers
+otherwise. Set `freelane_url` to your public address; the router then asks the
+control plane for the pool's free slots, signing in with the workflow's GitHub
+OIDC token, so it needs no stored secret:
 
 ```yaml
 providers:
-  pool:
+  homelab:
     kind: self_hosted
-    labels: [freelane-pool]
+    labels: [linux]   # the pool's name
     os: linux
-    arch: x64
+    arch: x64         # x64 for amd64 pools, arm64 for arm64 pools
     vcpu: 2
-    scope: org
-    autoscaled: true
-    max_concurrency: 2   # FREELANE_MAX_RUNNERS
+    freelane_url: https://ci.example.com
 ```
 
-With `runners_token`, the router counts free slots as `max_concurrency` minus
-the pool's busy runners across every repository, minus this repository's
-queued jobs for it.
-
-`freelaned` also serves a [dashboard](dashboard.md) for the pool.
-
-When `freelaned` stops, it keeps the scale set so queued jobs keep waiting for
-it, and lets running runners finish their jobs. On the next start it adopts the
-runners that are still running.
-
-`freelaned` needs the host's Docker socket, which gives it control of the host.
-The runners never get the socket or the App key. Each one only receives its own
-JIT config, which the entrypoint removes from the environment before the job
-starts.
-
-## 3b. Run a fixed pool
-
-A fixed pool's runners get their JIT config in one of two ways:
-
-- **Direct:** give the runner `FREELANE_APP_ID`, `FREELANE_APP_KEY`,
-  `FREELANE_ORG` (or `FREELANE_REPO`) and `FREELANE_LABELS`. The entrypoint
-  signs an App JWT, asks GitHub for a JIT config, then unsets the key and
-  `exec`s the runner. The key is gone from the process before the job starts,
-  so sudo inside the job can't recover it. Use this when runners can't reach a
-  broker, for example runners deployed as their own app on a platform that
-  gives every app a separate network.
-- **Broker:** run `freelane-broker` next to the runners and give them only
-  `FREELANE_BROKER_URL` and `FREELANE_BROKER_TOKEN`. The key never enters a
-  runner container at all. This suits Compose and other hosts where services
-  share a network, including a multi-service app on a self-hosted PaaS such as
-  Levelrail.
-
-Either way, the worst a job can do is register more runners for the same pool.
-
-[`examples/self-hosted/compose.yml`](../examples/self-hosted/compose.yml) runs a
-broker, one runner and a BuildKit daemon with CPU and memory caps.
-
-Broker environment (the runner uses the same App variables in direct mode):
-
-| Variable | Required | Meaning |
-| --- | --- | --- |
-| `FREELANE_APP_ID` | yes | App ID |
-| `FREELANE_APP_KEY` | yes | App private key (PEM). Literal `\n` sequences are accepted. |
-| `FREELANE_BROKER_TOKEN` | yes | Shared secret runners send as a bearer token |
-| `FREELANE_ORG` or `FREELANE_REPO` | one | Organization login, or `owner/name` |
-| `FREELANE_LABELS` | yes | Comma-separated pool labels. GitHub adds `self-hosted`, os and arch itself, so at least one custom label is required. |
-| `FREELANE_RUNNER_GROUP_ID` | no | Runner group, default 1 |
-| `FREELANE_RUNNER_PREFIX` | no | Runner name prefix, default `freelane` |
-| `PORT` | no | Listen port, default 8080 |
-
-Runner environment in broker mode: `FREELANE_BROKER_URL` (for example
-`http://jit-broker:8080`) and `FREELANE_BROKER_TOKEN`. In direct mode, give
-the runner the broker's App variables instead: `FREELANE_APP_ID`,
-`FREELANE_APP_KEY`, `FREELANE_ORG` or `FREELANE_REPO`, `FREELANE_LABELS`, and
-optionally `FREELANE_RUNNER_GROUP_ID` and `FREELANE_RUNNER_PREFIX`. Run it with `restart: always`, because every exit
-means one finished job. Scale with more replicas.
-
-Match the provider's `labels` to `FREELANE_LABELS`. For example,
-`[self-hosted, linux, x64, freelane-pool]` on both sides.
+The routing job needs `permissions: id-token: write`. Free slots are the
+pool's room to start runners, less the jobs already waiting for one, across
+every repository.
 
 ## Docker builds
 
 Don't mount the host's Docker socket into runners. Any job could then control
-every container on the host. Run BuildKit next to the runner instead and point
-buildx at it. For a job routed under the alias `build`:
+every container on the host. Run BuildKit next to the runners, as the agent
+example does, and point buildx at it. For a job routed under the alias `build`:
 
 ```yaml
 - uses: docker/setup-buildx-action@v4
-  if: needs.freelane.outputs.build_provider == 'pool'
+  if: needs.freelane.outputs.build_provider == 'homelab'
   with:
     driver: remote
     endpoint: tcp://buildkitd:1234
 - uses: docker/setup-buildx-action@v4
-  if: needs.freelane.outputs.build_provider != 'pool'
+  if: needs.freelane.outputs.build_provider != 'homelab'
 ```
 
 The BuildKit cache volume persists between jobs, which is where most of the
 speed-up comes from. Rootless BuildKit needs relaxed seccomp and AppArmor
-profiles (see the compose files).
+profiles (see the agent example).
+
+Every job on the machine shares that BuildKit and its cache, with no sign-in.
+A job can read layers other jobs built and poison the cache for later builds.
+Share one only between repositories that trust each other, such as the pools
+of one org, and run a separate machine for anything else.
 
 Jobs that need a Docker daemon (`services:`, `container:`, `docker run`) can't
-run on either pool. Mark them `needs_docker: true` so Freelane routes them
+run on these runners. Mark them `needs_docker: true` so Freelane routes them
 elsewhere.
 
 ## Limits
@@ -189,8 +206,6 @@ elsewhere.
 - Jobs can use sudo inside the runner container. The container is
   unprivileged, so this doesn't give host root, but don't add privileged mode
   or host mounts.
-- A job queued for the pool stays queued if the pool dies. Freelane's live
-  runner state routes new jobs away from an offline fixed pool, but it can't
-  move a job that's already waiting. An autoscaled pool has no runners while
-  idle, so the router can't tell a stopped `freelaned` from an idle one; keep
-  it running with `restart: always`.
+- A job queued for a pool waits for it. When no agent serving the pool is
+  online, the dashboard says so and the router stops sending new jobs, but it
+  can't move a job that's already waiting.

@@ -153,8 +153,8 @@ Freelane works out free slots when the action runs:
 
 | Mode | Input | Free slots |
 | --- | --- | --- |
+| Freelane pool | `freelane_url` | the control plane's count: the pool's room to start runners, less jobs already waiting for one, across every repository |
 | Live runners | `runners_token` | idle online runners with every label, minus this repository's queued jobs for those labels |
-| Live runners, `autoscaled: true` | `runners_token` | `max_concurrency` minus busy runners with every label, minus this repository's queued jobs for those labels |
 | Token only | `token` | `max_concurrency` minus this repository's queued and running jobs for those labels |
 | No token (CLI preview) | none | `max_concurrency`, default 1 |
 
@@ -173,12 +173,27 @@ fails, Freelane skips self-hosted providers for that run rather than send jobs
 to a pool it can't see. Token-only mode can't see other repositories or
 offline runners. Use live runners mode when several repositories share a pool.
 
-Set `autoscaled: true` for a pool that [`freelaned`](self-hosted-runners.md#3a-run-an-autoscaled-pool)
-runs. It starts runners on demand, so an idle pool has no runners online, and
-`max_concurrency` is its runner limit rather than a guess.
+Set `freelane_url` for a pool that Freelane's own [control plane](self-hosted-runners.md)
+runs. It starts runners on demand, so an idle pool has no runners online and
+the runner API can't tell its room; the router asks the control plane instead,
+with the workflow's GitHub OIDC token, so the routing job needs
+`permissions: id-token: write` and no `runners_token`. `pool` names the pool
+and defaults to the provider's single label. The control plane refuses public
+repositories even with `allow_public`. See
+[Route jobs to a pool](self-hosted-runners.md#6-route-jobs-to-a-pool).
 
-To run a pool, see [Self-hosted runners](self-hosted-runners.md): a JIT
-broker, an ephemeral runner image and a compose recipe.
+```yaml
+providers:
+  homelab:
+    kind: self_hosted
+    labels: [linux-arm]   # the pool's name, its only label
+    os: linux
+    arch: arm64
+    freelane_url: https://ci.example.com
+```
+
+For runners you manage yourself, see [Self-hosted runners](self-hosted-runners.md)
+for the runner image.
 
 Example: [examples/freelane-self-hosted.yml](../examples/freelane-self-hosted.yml)
 and [the routed workflow](../examples/github-actions/freelane-self-hosted.yml).

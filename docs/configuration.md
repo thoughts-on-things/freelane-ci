@@ -74,7 +74,8 @@ providers:
 
 Self-hosted providers use `kind: self_hosted` plus `labels`, and optionally
 `os`, `arch`, `vcpu`, `scope`, `owner`, `max_concurrency`, `max_queue`,
-`autoscaled`, `require_runner_state` and `allow_public`. See [Providers](providers.md#self-hosted).
+`require_runner_state`, `allow_public`, and `freelane_url` and `pool` for a
+Freelane pool. See [Providers](providers.md#self-hosted).
 
 ## Jobs
 
