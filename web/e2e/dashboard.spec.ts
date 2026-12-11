@@ -33,7 +33,8 @@ test("enrolling an agent shows its token once", async ({ page }) => {
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
   });
   await page.goto("/machines");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  // Wait for the page itself: the "connecting" placeholder has a heading too.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 of 4 busy. a pool is full.");
   await page.keyboard.press("e");
   const dialog = page.getByRole("dialog", { name: "enroll an agent" });
   await dialog.getByLabel("name").fill("Bad Name");
@@ -90,7 +91,7 @@ test("j and k walk the rows and enter opens one", async ({ page }) => {
 test("the command palette finds a job by name", async ({ page }) => {
   await serveFleet(page, busyFleet());
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 needs you.");
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("combobox", { name: "Command" }).fill("build image");
   await page.keyboard.press("Enter");
