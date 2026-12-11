@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.9.0...v0.10.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* harden the dashboard and API for a public address ([#55](https://github.com/thoughts-on-things/freelane-ci/issues/55))
+
+### Features
+
+* harden the dashboard and API for a public address ([#55](https://github.com/thoughts-on-things/freelane-ci/issues/55)) ([a4f1d37](https://github.com/thoughts-on-things/freelane-ci/commit/a4f1d3716f7fa8ab1596c64cb9f089a12a47cb8c))
+
 ## [0.9.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.8.0...v0.9.0) (2026-12-11)
 
 
