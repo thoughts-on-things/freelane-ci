@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.10.0...v0.11.0) (2026-12-11)
+
+
+### Features
+
+* revamp the dashboard around flow, machines and fixes ([#57](https://github.com/thoughts-on-things/freelane-ci/issues/57)) ([dba1765](https://github.com/thoughts-on-things/freelane-ci/commit/dba1765eed02fefd5c99abfa8776ddc67a1656cd))
+* route jobs by OS version, including macOS 27 ([#59](https://github.com/thoughts-on-things/freelane-ci/issues/59)) ([42958c0](https://github.com/thoughts-on-things/freelane-ci/commit/42958c08f215521d048644dd46d8c87203d66f59))
+
 ## [0.10.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.9.0...v0.10.0) (2026-12-11)
 
 
