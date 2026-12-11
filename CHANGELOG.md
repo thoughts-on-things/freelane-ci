@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.8.0...v0.9.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* rebuild self-hosted pools as a control plane, node agents and a web service ([#53](https://github.com/thoughts-on-things/freelane-ci/issues/53))
+
+### Features
+
+* add freelaned autoscaler with a Docker backend ([#48](https://github.com/thoughts-on-things/freelane-ci/issues/48)) ([78b879f](https://github.com/thoughts-on-things/freelane-ci/commit/78b879fd57b9db0c22ad68657d75ca16a87f8a67))
+* add live dashboard and fleet API to freelaned ([#51](https://github.com/thoughts-on-things/freelane-ci/issues/51)) ([9b0bb93](https://github.com/thoughts-on-things/freelane-ci/commit/9b0bb93d2010c4ffba2081a756f35976eaaa57f9))
+* publish runner, broker and daemon images for arm64 ([#52](https://github.com/thoughts-on-things/freelane-ci/issues/52)) ([0f59052](https://github.com/thoughts-on-things/freelane-ci/commit/0f5905212e9ef5a1a60224d97ed687816b927b36))
+* rebuild self-hosted pools as a control plane, node agents and a web service ([#53](https://github.com/thoughts-on-things/freelane-ci/issues/53)) ([2e8a155](https://github.com/thoughts-on-things/freelane-ci/commit/2e8a15583fab719ef345fed1ff723e0610837fcb))
+* serve actions/cache from freelaned ([#50](https://github.com/thoughts-on-things/freelane-ci/issues/50)) ([da4e366](https://github.com/thoughts-on-things/freelane-ci/commit/da4e3665881b99fe757512ff724182242ad0e521))
+
 ## [0.8.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.7.0...v0.8.0) (2026-12-07)
 
 
