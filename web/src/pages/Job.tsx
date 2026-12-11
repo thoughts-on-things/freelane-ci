@@ -1,5 +1,9 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { fleetClient } from "../api";
 import { duration, githubRunUrl, jobState, jobVerdict, phases } from "../fleet/derive";
+import type { Job } from "../gen/freelane/v1/fleet_pb";
 import { useLive } from "../live";
 import { Action } from "../ui/atoms";
 import { FactRow } from "../ui/FactRow";
@@ -12,28 +16,60 @@ function parseId(raw: string): bigint | undefined {
   return /^\d{1,19}$/.test(raw) ? BigInt(raw) : undefined;
 }
 
+type Lookup = { job?: Job; state: "loading" | "found" | "missing" | "failed" };
+
+// useJob reads a job from the live fleet, or from history when it has left it.
+function useJob(id: bigint | undefined, live: Job | undefined): Lookup {
+  const [old, setOld] = useState<Lookup>({ state: "loading" });
+  useEffect(() => {
+    if (live || id === undefined) return;
+    let current = true;
+    setOld({ state: "loading" });
+    fleetClient.getJob({ id }).then(
+      (resp) => current && setOld({ job: resp.job, state: "found" }),
+      (error) =>
+        current &&
+        setOld({ state: ConnectError.from(error).code === Code.NotFound ? "missing" : "failed" }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, live]);
+  if (live) return { job: live, state: "found" };
+  if (id === undefined) return { state: "missing" };
+  return old;
+}
+
 // Job answers: did it wait on the pool or on itself, and where do I look next?
 export function JobPage() {
   const { jobId } = useParams({ from: "/jobs/$jobId" });
   const { fleet, now } = useLive();
   const navigate = useNavigate();
   const id = parseId(jobId);
-  const job = fleet.jobs.find((j) => j.id === id);
+  const { job, state } = useJob(
+    id,
+    fleet.jobs.find((j) => j.id === id),
+  );
   const back: Key = { keys: ["Escape"], label: "back", run: () => navigate({ to: "/" }) };
 
   if (!job) {
-    return (
-      <Page
-        mode="job"
-        verdict={{
-          tone: "ok",
-          title: "job not found",
-          tail: ".",
-          sub: "freelaned keeps live jobs and the last 100 finished since it started.",
-        }}
-        keys={[back]}
-      />
-    );
+    const verdicts = {
+      loading: { tone: "run", title: "loading", tail: "…", sub: "" },
+      missing: {
+        tone: "ok",
+        title: "job not found",
+        tail: ".",
+        sub: "jobs older than the retention period are gone.",
+      },
+      failed: {
+        tone: "attn",
+        title: "can't load this job",
+        tail: ".",
+        sub: "the control plane did not answer. try again.",
+      },
+      found: { tone: "ok", title: "job not found", tail: ".", sub: "" },
+    } as const;
+    return <Page mode="job" verdict={verdicts[state]} keys={[back]} />;
   }
 
   const url = githubRunUrl(job);
@@ -76,6 +112,7 @@ export function JobPage() {
         <FactRow label="repository" value={job.repository} mark={jobMark(job)} />
         <FactRow label="workflow" value={job.workflow} note={job.event} />
         <FactRow label="job" value={job.name} />
+        <FactRow label="pool" value={job.pool} />
         {job.runner && <FactRow label="runner" value={job.runner} />}
       </Panel>
     </Page>

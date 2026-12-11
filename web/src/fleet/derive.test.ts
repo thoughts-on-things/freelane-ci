@@ -2,6 +2,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 import {
+  AgentSchema,
   type Fleet,
   FleetSchema,
   type Job,
@@ -9,6 +10,7 @@ import {
   PoolSchema,
   Problem_Kind,
   ProblemSchema,
+  Runner_State,
   RunnerSchema,
 } from "../gen/freelane/v1/fleet_pb";
 import {
@@ -27,6 +29,7 @@ const at = (seconds: number) => timestampFromMs(t0 + seconds * 1000);
 function job(fields: MessageInitShape<typeof JobSchema> = {}): Job {
   return create(JobSchema, {
     id: 1n,
+    pool: "pool",
     repository: "my-org/api",
     name: "test",
     runId: 900n,
@@ -38,10 +41,14 @@ function job(fields: MessageInitShape<typeof JobSchema> = {}): Job {
 
 function fleet(fields: MessageInitShape<typeof FleetSchema> = {}): Fleet {
   return create(FleetSchema, {
-    pool: create(PoolSchema, { name: "pool", maxRunners: 4, backend: "docker" }),
+    pools: [create(PoolSchema, { name: "pool", maxRunners: 4, arch: "amd64" })],
+    agents: [create(AgentSchema, { id: "a1", name: "box", slots: 4, online: true })],
     ...fields,
   });
 }
+
+const busyRunner = (name: string, pool = "pool") =>
+  create(RunnerSchema, { name, pool, agentId: "a1", state: Runner_State.BUSY });
 
 describe("duration", () => {
   it.each([
@@ -114,28 +121,40 @@ describe("nowVerdict", () => {
 
   it("sums up the pool with the longest wait", () => {
     const f = fleet({
-      runners: [create(RunnerSchema, { name: "pool-a", busy: true, jobId: 2n })],
+      pools: [
+        create(PoolSchema, { name: "pool", maxRunners: 4, waiting: 1 }),
+        create(PoolSchema, { name: "large", maxRunners: 2 }),
+      ],
+      runners: [busyRunner("pool-a"), busyRunner("large-a", "large")],
       jobs: [job({ id: 2n, startedAt: at(3) }), job({ id: 3n, assignedAt: at(10) })],
-      waiting: 1,
     });
     expect(nowVerdict(f, t0 + 51_000).sub).toBe(
-      "1 of 4 runners busy · 1 waiting · longest wait 41s",
+      "2 of 6 runners busy · 1 waiting · longest wait 41s",
     );
   });
 });
 
 describe("machinesVerdict", () => {
-  it("warns when the pool is full", () => {
-    const runners = [1, 2].map((i) => create(RunnerSchema, { name: `r${i}`, busy: true }));
+  it("warns when a pool is full", () => {
     const f = fleet({
-      pool: create(PoolSchema, { name: "pool", maxRunners: 2 }),
-      runners,
-      waiting: 3,
+      pools: [
+        create(PoolSchema, { name: "pool", maxRunners: 2, waiting: 3 }),
+        create(PoolSchema, { name: "large", maxRunners: 2 }),
+      ],
+      runners: [busyRunner("r1"), busyRunner("r2")],
     });
     expect(machinesVerdict(f)).toMatchObject({
       tone: "attn",
-      title: "2 of 2 busy",
-      tail: ". pool is full.",
+      title: "2 of 4 busy",
+      tail: ". a pool is full.",
+      sub: "2 pools · 1 of 1 agent online",
+    });
+  });
+
+  it("asks for an agent when there is none", () => {
+    expect(machinesVerdict(fleet({ agents: [] }))).toMatchObject({
+      tone: "attn",
+      title: "no agents",
     });
   });
 
@@ -161,8 +180,8 @@ describe("jobVerdict", () => {
 
   it("explains a wait on a full pool", () => {
     const f = fleet({
-      pool: create(PoolSchema, { maxRunners: 1 }),
-      runners: [create(RunnerSchema, { busy: true })],
+      pools: [create(PoolSchema, { name: "pool", maxRunners: 1 })],
+      runners: [busyRunner("r1")],
     });
     expect(jobVerdict(job(), f, t0 + 12_000)).toMatchObject({
       tone: "attn",

@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package freelane.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1";
+
+// SessionService tells the dashboard who is signed in.
+service SessionService {
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {}
+}
+
+message GetSessionRequest {}
+
+message GetSessionResponse {
+  // The GitHub login, or the user name the trusted proxy sent.
+  string login = 1;
+  // Where the dashboard links to sign out. Empty when a proxy signs users in.
+  string sign_out_path = 2;
+}
+
+// AgentsService enrolls and revokes agents. Every call needs a signed-in user.
+service AgentsService {
+  rpc CreateEnrollmentToken(CreateEnrollmentTokenRequest) returns (CreateEnrollmentTokenResponse) {}
+  rpc RevokeAgent(RevokeAgentRequest) returns (RevokeAgentResponse) {}
+}
+
+message CreateEnrollmentTokenRequest {
+  // The name the agent gets, unique among agents.
+  string name = 1;
+}
+
+message CreateEnrollmentTokenResponse {
+  // Shown once. It works a single time, before expires_at.
+  string token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message RevokeAgentRequest {
+  string id = 1;
+}
+
+message RevokeAgentResponse {}
+
+// CapacityService tells the router how many jobs a pool can take now. Calls
+// carry a GitHub Actions OIDC token, so workflows need no stored secret.
+service CapacityService {
+  rpc GetCapacity(GetCapacityRequest) returns (GetCapacityResponse) {}
+}
+
+message GetCapacityRequest {
+  string pool = 1;
+}
+
+message GetCapacityResponse {
+  // Runners the pool can still start, less the jobs already waiting for one.
+  int32 free_slots = 1;
+}

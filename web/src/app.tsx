@@ -6,6 +6,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { signInPath } from "./api";
 import { jobState, ms } from "./fleet/derive";
 import { useFleet } from "./fleet/store";
 import { LiveContext } from "./live";
@@ -13,6 +14,8 @@ import { JobPage } from "./pages/Job";
 import { MachinesPage } from "./pages/Machines";
 import { NowPage } from "./pages/Now";
 import { clock } from "./pages/rows";
+import { useSession } from "./session";
+import { buttonClass } from "./ui/atoms";
 import { type Command, CommandPalette } from "./ui/CommandPalette";
 import { moveFocus, useKeys } from "./ui/keys";
 import { Page } from "./ui/Page";
@@ -28,7 +31,8 @@ function useTick(): number {
 }
 
 function Root() {
-  const { fleet, status, skew } = useFleet();
+  const { fleet, status, skew, reason } = useFleet();
+  const session = useSession(status === "live");
   const now = useTick() + skew;
   const navigate = useNavigate();
   const [palette, setPalette] = useState(false);
@@ -50,6 +54,12 @@ function Root() {
         hint: "2",
         run: () => navigate({ to: "/machines" }),
       },
+      {
+        id: "enroll",
+        label: "enroll an agent",
+        hint: "machines · e",
+        run: () => navigate({ to: "/machines" }),
+      },
       ...(fleet?.jobs ?? []).map((job) => ({
         id: `job-${job.id}`,
         label: `${job.repository} · ${job.name}`,
@@ -62,9 +72,29 @@ function Root() {
 
   return (
     <div className="min-h-dvh">
-      <TopBar scope={fleet?.pool?.scope} problems={fleet?.problems.length ?? 0} state={status} />
+      <TopBar
+        problems={fleet?.problems.length ?? 0}
+        state={status}
+        login={session?.login}
+        signOutPath={session?.signOutPath}
+      />
       <main className="mx-auto flex max-w-[1080px] flex-col gap-8 px-4 pt-9 pb-24 sm:px-6">
-        {fleet ? (
+        {status === "signed-out" ? (
+          <Page
+            mode="sign in"
+            verdict={{
+              tone: "attn",
+              title: "sign in",
+              tail: " to see the fleet.",
+              sub: reason ?? "",
+            }}
+            actions={
+              <a className={buttonClass(true)} href={signInPath}>
+                sign in
+              </a>
+            }
+          />
+        ) : fleet ? (
           <LiveContext.Provider value={{ fleet, now, openPalette: () => setPalette(true) }}>
             <Outlet />
           </LiveContext.Provider>
@@ -75,9 +105,9 @@ function Root() {
               status === "offline"
                 ? {
                     tone: "attn",
-                    title: "can't reach freelaned",
+                    title: "can't reach the control plane",
                     tail: ".",
-                    sub: "retrying. check that the daemon is running.",
+                    sub: "retrying. check that freelane-server is running.",
                   }
                 : { tone: "run", title: "connecting", tail: "…", sub: "" }
             }

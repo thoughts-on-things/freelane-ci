@@ -1,0 +1,52 @@
+# A Freelane agent runs one machine's runners, on amd64 or arm64. Run one per machine. It dials out
+# to the control plane and opens no public port. Create an enrollment token in the dashboard
+# (machines, then e) and put it in .env as FREELANE_ENROLLMENT_TOKEN. It works once; afterwards the
+# agent keeps its own credential in the state volume.
+# Pin image versions in production instead of :latest / :rootless.
+name: freelane-agent
+
+services:
+  agent:
+    image: ghcr.io/thoughts-on-things/freelane-agent:latest
+    restart: always
+    environment:
+      FREELANE_SERVER_URL: https://agents.example.com
+      FREELANE_ENROLLMENT_TOKEN: ${FREELANE_ENROLLMENT_TOKEN:-}
+      FREELANE_POOLS: linux
+      FREELANE_SLOTS: 2
+      FREELANE_RUNNER_NETWORK: freelane-runners
+      # Runners reach the cache and BuildKit on the runners' network.
+      FREELANE_CACHE_URL: http://agent:8081
+      FREELANE_RUNNER_ENV_BUILDKIT_HOST: tcp://buildkitd:1234
+    # The agent starts runner containers, so it controls this host's Docker.
+    # Runners never get the socket or the agent's credential.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - state:/var/lib/freelane
+    networks: [runners]
+    mem_limit: 256m
+    cpus: 0.5
+
+  # Every job on this machine shares BuildKit and its cache, so only serve pools whose
+  # repositories trust each other here (docs/self-hosted-runners.md, "Docker builds").
+  buildkitd:
+    image: moby/buildkit:rootless
+    restart: always
+    command: ["--addr", "tcp://0.0.0.0:1234", "--oci-worker-no-process-sandbox"]
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    networks: [runners]
+    volumes:
+      - buildkit-cache:/home/user/.local/share/buildkit
+    mem_limit: 2g
+    cpus: 1.5
+    cpu_shares: 256
+
+networks:
+  runners:
+    name: freelane-runners
+
+volumes:
+  state:
+  buildkit-cache:

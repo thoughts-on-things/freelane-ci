@@ -1,14 +1,15 @@
 {
-  "name": "freelane-dashboard",
+  "name": "freelane-web",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p server && vite build",
     "check": "biome check && npm test && npm run build",
     "e2e": "playwright test",
     "generate": "cd .. && buf lint && buf generate",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start": "node server/main.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",

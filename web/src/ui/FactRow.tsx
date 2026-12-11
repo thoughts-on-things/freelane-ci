@@ -29,6 +29,8 @@ interface Props {
   // Share of the panel's total, 0 to 100, drawn as a gauge.
   share?: number;
   tone?: Tone | "plain";
+  // A button after the value, such as revoke. Not for rows with a destination.
+  action?: ReactNode;
   // A row with a destination is a link that j and k step through.
   to?: LinkProps["to"];
   params?: LinkProps["params"];
@@ -42,6 +44,7 @@ export function FactRow({
   note,
   share,
   tone = "plain",
+  action,
   to,
   params,
 }: Props) {
@@ -62,7 +65,10 @@ export function FactRow({
         )}
         {note && <span className="truncate text-[12px] text-dim">{note}</span>}
       </span>
-      <span className={`text-right tabular-nums ${value[tone]}`}>{text}</span>
+      <span className={`flex items-center justify-end gap-3 tabular-nums ${value[tone]}`}>
+        {text}
+        {action}
+      </span>
     </>
   );
   const className = `${grid} min-h-9 animate-rise rounded-[4px]`;

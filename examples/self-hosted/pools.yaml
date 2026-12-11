@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/thoughts-on-things/freelane-ci/main/schemas/pools.schema.json
+# The runner pools the control plane serves. Each pool is one GitHub runner scale set, and its
+# name is the label workflows target: runs-on: linux.
+pools:
+  linux:
+    scope: my-org
+    arch: amd64
+    cpus: 2
+    memory: 4g
+    max_runners: 4
+  linux-arm:
+    scope: my-org
+    arch: arm64
+    cpus: 2
+    memory: 4g
+    max_runners: 2

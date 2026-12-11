@@ -45,10 +45,12 @@ export interface ProviderConfig {
   os?: RunnerOs;
   arch?: RunnerArch;
   vcpu?: number;
-  /** Self-hosted: slots assumed when live runner state is unavailable, and an autoscaled pool's runner limit. */
+  /** Self-hosted: slots assumed when live runner state is unavailable. */
   max_concurrency?: number;
-  /** Self-hosted: runners start on demand (freelaned), so idle capacity is max_concurrency minus busy runners. */
-  autoscaled?: boolean;
+  /** Self-hosted: a Freelane deployment's public URL. Its control plane counts the pool's free slots. */
+  freelane_url?: string;
+  /** Self-hosted: the Freelane pool's name. Defaults to the provider's single label. */
+  pool?: string;
   /** Self-hosted: jobs allowed to wait for a busy runner before falling through. */
   max_queue?: number;
   /** Self-hosted: route here only with live runner state (runners_token), so a pool that's down or not set up is never picked. */

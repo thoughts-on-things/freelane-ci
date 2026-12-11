@@ -27,9 +27,12 @@ var errInvalidToken = errors.New("invalid runtime token")
 
 // token holds the cache scopes GitHub granted a job, from the "ac" claim of
 // its ACTIONS_RUNTIME_TOKEN: the job's own ref, plus the base and default
-// branches it may read from.
+// branches it may read from. job is GitHub's ID of that job, from the
+// "Actions.Results:<run>:<job>" entry of its "scp" claim, which the actions
+// toolkit reads the same way.
 type token struct {
 	raw     string
+	job     string
 	reads   []string
 	write   string
 	expires time.Time
@@ -52,6 +55,7 @@ func parseToken(header string) (token, error) {
 	}
 	var claims struct {
 		AC  string `json:"ac"`
+		Scp string `json:"scp"`
 		Exp int64  `json:"exp"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil {
@@ -67,6 +71,16 @@ func parseToken(header string) (token, error) {
 		}
 	}
 	t := token{raw: raw, expires: time.Unix(claims.Exp, 0)}
+	for _, scope := range strings.Fields(claims.Scp) {
+		if ids, ok := strings.CutPrefix(scope, "Actions.Results:"); ok {
+			if _, job, ok := strings.Cut(ids, ":"); ok {
+				t.job = job
+			}
+		}
+	}
+	if t.job == "" {
+		return token{}, errors.New("runtime token names no job")
+	}
 	for _, s := range scopes {
 		if s.Permission&permissionRead != 0 {
 			t.reads = append(t.reads, s.Scope)

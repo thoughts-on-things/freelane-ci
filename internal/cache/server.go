@@ -1,11 +1,13 @@
-// Package cache serves the GitHub Actions cache protocol (v2) next to the
-// runners, so actions/cache and the setup-* actions restore from local disk or
-// a nearby bucket instead of GitHub's cloud.
+// Package cache serves the GitHub Actions cache protocol (v2) to the runners
+// on one node, so actions/cache and the setup-* actions save to and restore
+// from the fleet's own bucket instead of GitHub's cloud.
 //
-// Jobs reach it through ACTIONS_RESULTS_URL. Cache calls are answered here;
-// every other results call, such as artifact uploads, goes on to GitHub.
-// Archives upload through the subset of the Azure Blob protocol the actions
-// toolkit speaks, and download with plain ranged GETs.
+// Jobs reach it through ACTIONS_RESULTS_URL. Cache calls are answered here,
+// with the control plane keeping the index; every other results call, such as
+// artifact uploads, goes on to GitHub. Archives upload to this proxy through
+// the subset of the Azure Blob protocol the actions toolkit speaks, which it
+// then PUTs to a presigned bucket URL, so the node holds no bucket keys.
+// Downloads go straight from the bucket.
 package cache
 
 import (
@@ -20,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -32,41 +33,55 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"connectrpc.com/connect"
+
+	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
+	"github.com/thoughts-on-things/freelane-ci/internal/protocol"
 )
 
 const (
 	cacheService = "github.actions.results.api.v1.CacheService"
-	indexKey     = "index.json"
-	// urlTTL bounds how long signed URLs work and unfinished uploads are kept.
-	urlTTL = 6 * time.Hour
-	// maxAge drops caches nobody restored for a week, as GitHub does.
-	maxAge = 7 * 24 * time.Hour
 	// Limits from the actions toolkit's own validation.
 	maxKeyLength     = 512
 	maxRestoreKeys   = 10
-	defaultJobWait   = 30 * time.Second
 	maxRequestBody   = 1 << 20
 	maxBlockIDLength = 64
 	maxBlocks        = 50_000 // Azure's limit per blob
+	// maxBlockSize caps one staged block. The toolkit uploads in chunks of
+	// 64 MiB or less.
+	maxBlockSize   = 256 << 20
+	defaultJobWait = 30 * time.Second
+	defaultRetry   = time.Second
 )
+
+// Index is the control plane's cache index. The agent's AgentService client
+// implements it.
+type Index interface {
+	LookupCache(context.Context, *connect.Request[freelanev1.LookupCacheRequest]) (*connect.Response[freelanev1.LookupCacheResponse], error)
+	ReserveCache(context.Context, *connect.Request[freelanev1.ReserveCacheRequest]) (*connect.Response[freelanev1.ReserveCacheResponse], error)
+	CommitCache(context.Context, *connect.Request[freelanev1.CommitCacheRequest]) (*connect.Response[freelanev1.CommitCacheResponse], error)
+}
 
 // Config sets up a Server.
 type Config struct {
-	Store Store
-	Jobs  *Jobs
+	Index   Index
+	Runners *Runners
 	// Upstream is GitHub's results service, where non-cache calls go and
 	// runtime tokens are verified.
 	Upstream *url.URL
-	// Client reaches Upstream.
+	// Client reaches Upstream and the bucket.
 	Client *http.Client
 	// Staging holds uploaded blocks until their archive is committed.
 	Staging string
-	// MaxSize caps the bytes of all archives together.
-	MaxSize int64
-	// JobWait is how long a request waits for its runner's JobStarted message. Defaults to 30s.
+	// JobWait is how long a call waits for the control plane to learn the
+	// runner's job, which GitHub reports moments after the job starts.
+	// Defaults to 30s.
 	JobWait time.Duration
-	Now     func() time.Time
-	Logger  *slog.Logger
+	// RetryEvery spaces those attempts. Defaults to 1s.
+	RetryEvery time.Duration
+	Now        func() time.Time
+	Logger     *slog.Logger
 }
 
 // Server is an http.Handler for runners.
@@ -76,28 +91,38 @@ type Server struct {
 	proxy  *httputil.ReverseProxy
 	secret []byte
 
-	// saveMu orders index writes so an older snapshot never lands last.
-	saveMu sync.Mutex
-
 	mu      sync.Mutex
-	index   index
-	dirty   bool
 	uploads map[int64]*upload
 }
 
 // upload is an archive between CreateCacheEntry and FinalizeCacheEntryUpload.
 type upload struct {
-	entry     entry
-	dir       string
-	committed bool
-	// busy is set while the archive is written to the store.
+	id      int64
+	runner  string
+	scope   string
+	key     string
+	version string
+	target  string // presigned bucket URL
+	maxSize int64
+	dir     string
+	created time.Time
+	// blocks maps staged block IDs to their sizes; staged is their sum,
+	// which never passes maxSize.
+	blocks map[string]int64
+	staged int64
+	size   int64
+	stored bool
+	// busy is set while the archive is written to the bucket.
 	busy bool
 }
 
-// New loads the index from the store and clears blocks left from a previous run.
-func New(ctx context.Context, cfg Config) (*Server, error) {
+// New returns a Server and clears blocks left from a previous run.
+func New(cfg Config) (*Server, error) {
 	if cfg.JobWait == 0 {
 		cfg.JobWait = defaultJobWait
+	}
+	if cfg.RetryEvery == 0 {
+		cfg.RetryEvery = defaultRetry
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -130,19 +155,6 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 			twirpError(w, http.StatusBadGateway, "unavailable", "GitHub's results service is unreachable")
 		},
 	}
-
-	stored, err := cfg.Store.Get(ctx, indexKey)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		s.index.NextID = 1
-	case err != nil:
-		return nil, fmt.Errorf("loading cache index: %w", err)
-	default:
-		defer func() { _ = stored.Close() }()
-		if err := json.NewDecoder(stored).Decode(&s.index); err != nil {
-			return nil, fmt.Errorf("decoding cache index %s (delete it to start empty): %w", indexKey, err)
-		}
-	}
 	return s, nil
 }
 
@@ -161,8 +173,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.forward(w, r)
 	case r.Method == http.MethodPut && strings.HasPrefix(path, "/upload/"):
 		s.receiveArchive(w, r)
-	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(path, "/download/"):
-		s.serveArchive(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -177,21 +187,21 @@ func (s *Server) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.Sweep(ctx); err != nil {
-				s.cfg.Logger.Error("sweeping cache", "error", err)
+			if err := s.Sweep(); err != nil {
+				s.cfg.Logger.Error("sweeping cache uploads", "error", err)
 			}
 		}
 	}
 }
 
-// Sweep drops abandoned uploads and stale or excess caches, and saves the
-// last-used times that restores updated.
-func (s *Server) Sweep(ctx context.Context) error {
+// Sweep drops uploads whose job never finalized them. The control plane
+// expires their reservations on its own.
+func (s *Server) Sweep() error {
 	now := s.cfg.Now()
 	s.mu.Lock()
 	var abandoned []*upload
 	for id, u := range s.uploads {
-		if !u.busy && now.Sub(u.entry.Created) > urlTTL {
+		if !u.busy && now.Sub(u.created) > protocol.UploadTTL {
 			abandoned = append(abandoned, u)
 			delete(s.uploads, id)
 		}
@@ -200,140 +210,127 @@ func (s *Server) Sweep(ctx context.Context) error {
 	var errs []error
 	for _, u := range abandoned {
 		errs = append(errs, os.RemoveAll(u.dir))
-		if u.committed {
-			errs = append(errs, s.cfg.Store.Delete(ctx, archiveKey(u.entry.ID)))
-		}
-	}
-	return errors.Join(append(errs, s.evictAndSave(ctx, false))...)
-}
-
-// evictAndSave drops stale and excess entries, saves the index if anything
-// changed (or always, when force is set), then deletes the dropped archives.
-func (s *Server) evictAndSave(ctx context.Context, force bool) error {
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
-
-	s.mu.Lock()
-	dropped := s.index.evict(s.cfg.Now(), s.cfg.MaxSize, maxAge)
-	if !force && !s.dirty && len(dropped) == 0 {
-		s.mu.Unlock()
-		return nil
-	}
-	snapshot, err := json.Marshal(&s.index)
-	s.dirty = false
-	s.mu.Unlock()
-	if err != nil {
-		return fmt.Errorf("encoding cache index: %w", err)
-	}
-
-	if err := s.cfg.Store.Put(ctx, indexKey, strings.NewReader(string(snapshot)), int64(len(snapshot))); err != nil {
-		s.mu.Lock()
-		s.dirty = true
-		s.mu.Unlock()
-		return fmt.Errorf("saving cache index: %w", err)
-	}
-	// Archives go only after the index stops pointing at them.
-	var errs []error
-	for _, e := range dropped {
-		s.cfg.Logger.Info("evicted cache", "repo", e.Repo, "key", e.Key, "size", e.Size)
-		errs = append(errs, s.cfg.Store.Delete(ctx, archiveKey(e.ID)))
 	}
 	return errors.Join(errs...)
 }
 
 func (s *Server) createEntry(w http.ResponseWriter, r *http.Request) {
-	repo, tok, req, ok := s.cacheCall(w, r)
+	call, ok := s.cacheCall(w, r)
 	if !ok {
 		return
 	}
-	if tok.write == "" {
+	if call.caller.WriteScope == "" {
 		twirpError(w, http.StatusForbidden, "permission_denied", "cache write denied: this job may not save caches")
 		return
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.index.exact(repo, tok.write, req.Key, req.Version) != nil || s.pending(repo, tok.write, req.Key, req.Version) != nil {
+	resp, err := retry(r.Context(), s, func(ctx context.Context) (*connect.Response[freelanev1.ReserveCacheResponse], error) {
+		return s.cfg.Index.ReserveCache(ctx, connect.NewRequest(&freelanev1.ReserveCacheRequest{
+			Caller: call.caller, Key: call.req.Key, Version: call.req.Version,
+		}))
+	})
+	if err != nil {
+		s.indexError(w, "reserving cache", err)
+		return
+	}
+	if !resp.Msg.Ok {
 		twirpJSON(w, map[string]any{"ok": false, "message": "a cache with this key and version already exists"})
 		return
 	}
-	id := s.index.NextID
-	s.index.NextID++
+	id := resp.Msg.EntryId
 	dir := filepath.Join(s.cfg.Staging, strconv.FormatInt(id, 10))
+	// The control plane hands out an abandoned upload's ID again when a later
+	// job takes its key over, so drop whatever this node staged for it.
+	s.mu.Lock()
+	if old := s.uploads[id]; old != nil && old.busy {
+		s.mu.Unlock()
+		twirpJSON(w, map[string]any{"ok": false, "message": "this cache is still being stored"})
+		return
+	}
+	delete(s.uploads, id)
+	s.mu.Unlock()
+	if err := os.RemoveAll(dir); err != nil {
+		s.fail(w, "clearing upload directory", err)
+		return
+	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		s.fail(w, "creating upload directory", err)
 		return
 	}
+	s.mu.Lock()
 	s.uploads[id] = &upload{
-		dir: dir,
-		entry: entry{
-			ID: id, Repo: repo, Scope: tok.write, Key: req.Key, Version: req.Version, Created: s.cfg.Now(),
-		},
+		id: id, runner: call.caller.Runner, scope: call.caller.WriteScope, key: call.req.Key, version: call.req.Version,
+		target: resp.Msg.UploadUrl, maxSize: resp.Msg.MaxSizeBytes, dir: dir, created: s.cfg.Now(), blocks: map[string]int64{},
 	}
-	twirpJSON(w, map[string]any{"ok": true, "signedUploadUrl": s.signedURL(r, "upload", id)})
+	s.mu.Unlock()
+	twirpJSON(w, map[string]any{"ok": true, "signedUploadUrl": s.signedURL(r, id)})
 }
 
 func (s *Server) finalizeEntry(w http.ResponseWriter, r *http.Request) {
-	repo, tok, req, ok := s.cacheCall(w, r)
+	call, ok := s.cacheCall(w, r)
 	if !ok {
 		return
 	}
 
 	s.mu.Lock()
-	u := s.pending(repo, tok.write, req.Key, req.Version)
-	if u == nil || !u.committed {
+	u := s.pending(call.caller.Runner, call.caller.WriteScope, call.req.Key, call.req.Version)
+	if u == nil || !u.stored {
 		s.mu.Unlock()
 		twirpJSON(w, map[string]any{"ok": false, "message": "no finished upload for this key and version"})
 		return
 	}
-	delete(s.uploads, u.entry.ID)
-	if u.entry.Size != req.SizeBytes {
-		s.mu.Unlock()
-		if err := s.cfg.Store.Delete(r.Context(), archiveKey(u.entry.ID)); err != nil {
-			s.cfg.Logger.Error("deleting mismatched upload", "error", err)
-		}
-		twirpJSON(w, map[string]any{"ok": false, "message": fmt.Sprintf("uploaded %d bytes, expected %d", u.entry.Size, req.SizeBytes)})
-		return
-	}
-	saved := u.entry
-	saved.LastUsed = s.cfg.Now()
-	s.index.Entries = append(s.index.Entries, &saved)
+	delete(s.uploads, u.id)
 	s.mu.Unlock()
-
-	if err := s.evictAndSave(r.Context(), true); err != nil {
-		s.fail(w, "saving cache", err)
+	if u.size != call.req.SizeBytes {
+		twirpJSON(w, map[string]any{"ok": false, "message": fmt.Sprintf("uploaded %d bytes, expected %d", u.size, call.req.SizeBytes)})
 		return
 	}
-	s.cfg.Logger.Info("saved cache", "repo", repo, "scope", saved.Scope, "key", saved.Key, "size", saved.Size)
-	twirpJSON(w, map[string]any{"ok": true, "entryId": strconv.FormatInt(saved.ID, 10)})
+
+	_, err := retry(r.Context(), s, func(ctx context.Context) (*connect.Response[freelanev1.CommitCacheResponse], error) {
+		return s.cfg.Index.CommitCache(ctx, connect.NewRequest(&freelanev1.CommitCacheRequest{
+			Caller: call.caller, EntryId: u.id, SizeBytes: u.size,
+		}))
+	})
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		twirpJSON(w, map[string]any{"ok": false, "message": "the upload expired before it was finalized"})
+		return
+	}
+	if err != nil {
+		s.indexError(w, "saving cache", err)
+		return
+	}
+	s.cfg.Logger.Info("saved cache", "runner", u.runner, "scope", u.scope, "key", u.key, "size", u.size)
+	twirpJSON(w, map[string]any{"ok": true, "entryId": strconv.FormatInt(u.id, 10)})
 }
 
 func (s *Server) downloadURL(w http.ResponseWriter, r *http.Request) {
-	repo, tok, req, ok := s.cacheCall(w, r)
+	call, ok := s.cacheCall(w, r)
 	if !ok {
 		return
 	}
-	if len(tok.reads) == 0 {
+	if len(call.caller.ReadScopes) == 0 {
 		twirpError(w, http.StatusForbidden, "permission_denied", "cache read denied: this job may not restore caches")
 		return
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e := s.index.find(repo, tok.reads, req.Key, req.RestoreKeys, req.Version)
-	if e == nil {
+	resp, err := retry(r.Context(), s, func(ctx context.Context) (*connect.Response[freelanev1.LookupCacheResponse], error) {
+		return s.cfg.Index.LookupCache(ctx, connect.NewRequest(&freelanev1.LookupCacheRequest{
+			Caller: call.caller, Key: call.req.Key, RestoreKeys: call.req.RestoreKeys, Version: call.req.Version,
+		}))
+	})
+	if err != nil {
+		s.indexError(w, "looking up cache", err)
+		return
+	}
+	if !resp.Msg.Found {
 		twirpJSON(w, map[string]any{"ok": false})
 		return
 	}
-	e.LastUsed = s.cfg.Now()
-	s.dirty = true
-	twirpJSON(w, map[string]any{"ok": true, "signedDownloadUrl": s.signedURL(r, "download", e.ID), "matchedKey": e.Key})
+	twirpJSON(w, map[string]any{"ok": true, "signedDownloadUrl": resp.Msg.DownloadUrl, "matchedKey": resp.Msg.MatchedKey})
 }
 
 // receiveArchive takes a Put Blob, Put Block or Put Block List request for an upload.
 // See https://learn.microsoft.com/en-us/rest/api/storageservices/put-block.
 func (s *Server) receiveArchive(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.checkSignature(w, r, "upload")
+	id, ok := s.checkSignature(w, r)
 	if !ok {
 		return
 	}
@@ -352,39 +349,78 @@ func (s *Server) receiveArchive(w http.ResponseWriter, r *http.Request) {
 	case "blocklist":
 		s.commitBlocks(w, r, u)
 	case "":
-		if r.ContentLength < 0 || r.ContentLength > s.cfg.MaxSize {
-			http.Error(w, "the upload needs a Content-Length within the cache size", http.StatusRequestEntityTooLarge)
+		if r.ContentLength < 0 || r.ContentLength > u.maxSize {
+			http.Error(w, "the upload needs a Content-Length within the cache's archive limit", http.StatusRequestEntityTooLarge)
 			return
 		}
-		s.commit(w, r, u, r.Body, r.ContentLength)
+		s.store(w, r, u, r.Body, r.ContentLength)
 	default:
 		http.Error(w, "unsupported operation", http.StatusBadRequest)
 	}
 }
 
+// stageBlock writes one block to disk. Its declared size is counted against
+// the upload's limit before any byte is written, so a job can stage at most
+// one archive's worth of blocks per upload.
 func (s *Server) stageBlock(w http.ResponseWriter, r *http.Request, u *upload, blockID string) {
 	if blockID == "" || len(blockID) > base64.StdEncoding.EncodedLen(maxBlockIDLength) {
 		http.Error(w, "invalid block id", http.StatusBadRequest)
 		return
 	}
-	f, err := os.Create(blockPath(u.dir, blockID))
-	if err != nil {
-		s.failBlob(w, "staging block", err)
+	size := r.ContentLength
+	if size < 0 || size > maxBlockSize {
+		http.Error(w, fmt.Sprintf("a block needs a Content-Length of at most %d bytes", maxBlockSize), http.StatusRequestEntityTooLarge)
 		return
 	}
-	written, err := io.Copy(f, io.LimitReader(r.Body, s.cfg.MaxSize+1))
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		s.failBlob(w, "staging block", err)
+	s.mu.Lock()
+	old, restaged := u.blocks[blockID]
+	switch {
+	case u.busy || u.stored:
+		s.mu.Unlock()
+		http.Error(w, "upload already committed", http.StatusConflict)
+		return
+	case !restaged && len(u.blocks) >= maxBlocks:
+		s.mu.Unlock()
+		http.Error(w, "too many blocks", http.StatusRequestEntityTooLarge)
+		return
+	case u.staged-old+size > u.maxSize:
+		s.mu.Unlock()
+		http.Error(w, "blocks are larger than the cache's archive limit", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if written > s.cfg.MaxSize {
-		http.Error(w, "block is larger than the cache", http.StatusRequestEntityTooLarge)
+	u.blocks[blockID] = size
+	u.staged += size - old
+	s.mu.Unlock()
+
+	err := writeBlock(blockPath(u.dir, blockID), r.Body, size)
+	if err != nil {
+		s.mu.Lock()
+		delete(u.blocks, blockID)
+		u.staged -= size
+		s.mu.Unlock()
+		s.failBlob(w, "staging block", err)
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
+}
+
+// writeBlock writes exactly size bytes of body to path.
+func writeBlock(path string, body io.Reader, size int64) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	written, err := io.Copy(f, io.LimitReader(body, size+1))
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil && written != size {
+		err = fmt.Errorf("got %d bytes, Content-Length said %d", written, size)
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
 }
 
 func (s *Server) commitBlocks(w http.ResponseWriter, r *http.Request, u *upload) {
@@ -396,34 +432,71 @@ func (s *Server) commitBlocks(w http.ResponseWriter, r *http.Request, u *upload)
 		http.Error(w, "invalid block list", http.StatusBadRequest)
 		return
 	}
-	readers := make([]io.Reader, 0, len(list.IDs))
 	var size int64
-	for _, id := range list.IDs {
-		f, err := os.Open(blockPath(u.dir, id))
-		if err != nil {
+	paths := make([]string, len(list.IDs))
+	s.mu.Lock()
+	for i, id := range list.IDs {
+		n, ok := u.blocks[id]
+		if !ok {
+			s.mu.Unlock()
 			http.Error(w, "block list names a block that was never staged", http.StatusBadRequest)
 			return
 		}
-		defer func() { _ = f.Close() }()
-		info, err := f.Stat()
-		if err != nil {
-			s.failBlob(w, "reading staged block", err)
-			return
-		}
-		size += info.Size()
-		readers = append(readers, f)
+		size += n
+		paths[i] = blockPath(u.dir, id)
 	}
-	if size > s.cfg.MaxSize {
-		http.Error(w, "archive is larger than the cache", http.StatusRequestEntityTooLarge)
+	s.mu.Unlock()
+	if size > u.maxSize {
+		http.Error(w, "archive is larger than the cache's archive limit", http.StatusRequestEntityTooLarge)
 		return
 	}
-	s.commit(w, r, u, io.MultiReader(readers...), size)
+	blocks := &blockReader{paths: paths}
+	defer blocks.Close()
+	s.store(w, r, u, blocks, size)
 }
 
-// commit writes a finished archive to the store. Only one commit per upload runs.
-func (s *Server) commit(w http.ResponseWriter, r *http.Request, u *upload, body io.Reader, size int64) {
+// blockReader reads files one after another, opening each only when its turn
+// comes, so a list of thousands of blocks holds one file open at a time.
+type blockReader struct {
+	paths   []string
+	current *os.File
+}
+
+func (b *blockReader) Read(p []byte) (int, error) {
+	for {
+		if b.current == nil {
+			if len(b.paths) == 0 {
+				return 0, io.EOF
+			}
+			f, err := os.Open(b.paths[0])
+			if err != nil {
+				return 0, err
+			}
+			b.current, b.paths = f, b.paths[1:]
+		}
+		n, err := b.current.Read(p)
+		if err == io.EOF {
+			_ = b.current.Close()
+			b.current = nil
+			if n > 0 {
+				return n, nil
+			}
+			continue
+		}
+		return n, err
+	}
+}
+
+func (b *blockReader) Close() {
+	if b.current != nil {
+		_ = b.current.Close()
+	}
+}
+
+// store PUTs a finished archive to the bucket. Only one store per upload runs.
+func (s *Server) store(w http.ResponseWriter, r *http.Request, u *upload, body io.Reader, size int64) {
 	s.mu.Lock()
-	if u.busy || u.committed {
+	if u.busy || u.stored {
 		s.mu.Unlock()
 		http.Error(w, "upload already committed", http.StatusConflict)
 		return
@@ -431,12 +504,12 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, u *upload, body 
 	u.busy = true
 	s.mu.Unlock()
 
-	err := s.cfg.Store.Put(r.Context(), archiveKey(u.entry.ID), body, size)
+	err := s.put(r.Context(), u.target, body, size)
 	s.mu.Lock()
 	u.busy = false
 	if err == nil {
-		u.committed = true
-		u.entry.Size = size
+		u.stored = true
+		u.size = size
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -449,35 +522,31 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, u *upload, body 
 	w.WriteHeader(http.StatusCreated)
 }
 
-func (s *Server) serveArchive(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.checkSignature(w, r, "download")
-	if !ok {
-		return
+func (s *Server) put(ctx context.Context, target string, body io.Reader, size int64) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, body)
+	if err != nil {
+		return fmt.Errorf("building bucket upload: %w", err)
 	}
-	s.mu.Lock()
-	found := s.index.get(id) != nil
-	s.mu.Unlock()
-	if !found {
-		http.Error(w, "cache was evicted", http.StatusNotFound)
-		return
+	req.ContentLength = size
+	if size == 0 {
+		req.Body = http.NoBody
 	}
-	tw := &trackingWriter{ResponseWriter: w}
-	err := s.cfg.Store.Serve(tw, r, archiveKey(id))
-	switch {
-	case err == nil:
-	case tw.started:
-		s.cfg.Logger.Error("download cut short", "error", err)
-	case errors.Is(err, fs.ErrNotExist):
-		http.Error(w, "cache archive is missing", http.StatusNotFound)
-	default:
-		s.failBlob(w, "reading archive", err)
+	resp, err := s.cfg.Client.Do(req)
+	if err != nil {
+		return fmt.Errorf("uploading to the bucket: %w", err)
 	}
+	detail, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+	_ = resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("uploading to the bucket: status %d: %s", resp.StatusCode, strings.TrimSpace(string(detail)))
+	}
+	return nil
 }
 
 // forward passes non-cache results calls, such as artifacts, to GitHub. Only
-// runners with a job may use it, so it is no open proxy.
+// runners may use it, so it is no open proxy.
 func (s *Server) forward(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.caller(w, r); !ok {
+	if _, ok := s.runner(w, r); !ok {
 		return
 	}
 	s.proxy.ServeHTTP(w, r)
@@ -491,53 +560,98 @@ type cacheRequest struct {
 	SizeBytes   int64
 }
 
+type cacheCall struct {
+	caller *freelanev1.CacheCaller
+	req    cacheRequest
+}
+
 // cacheCall authenticates a cache call and decodes its body.
-func (s *Server) cacheCall(w http.ResponseWriter, r *http.Request) (string, token, cacheRequest, bool) {
-	repo, ok := s.caller(w, r)
+func (s *Server) cacheCall(w http.ResponseWriter, r *http.Request) (cacheCall, bool) {
+	runner, ok := s.runner(w, r)
 	if !ok {
-		return "", token{}, cacheRequest{}, false
+		return cacheCall{}, false
 	}
 	tok, err := parseToken(r.Header.Get("Authorization"))
 	if err != nil {
 		twirpError(w, http.StatusUnauthorized, "unauthenticated", err.Error())
-		return "", token{}, cacheRequest{}, false
+		return cacheCall{}, false
 	}
 	if err := s.verify.verify(r.Context(), tok); errors.Is(err, errInvalidToken) {
 		twirpError(w, http.StatusUnauthorized, "unauthenticated", err.Error())
-		return "", token{}, cacheRequest{}, false
+		return cacheCall{}, false
 	} else if err != nil {
 		s.fail(w, "verifying runtime token", err)
-		return "", token{}, cacheRequest{}, false
+		return cacheCall{}, false
 	}
 	req, err := decodeCacheRequest(r.Body)
 	if err != nil {
 		twirpError(w, http.StatusBadRequest, "invalid_argument", err.Error())
-		return "", token{}, cacheRequest{}, false
+		return cacheCall{}, false
 	}
-	return repo, tok, req, true
+	caller := &freelanev1.CacheCaller{Runner: runner, Job: tok.job, ReadScopes: tok.reads, WriteScope: tok.write}
+	return cacheCall{caller: caller, req: req}, true
 }
 
-// caller returns the repository of the job running at the request's address.
-func (s *Server) caller(w http.ResponseWriter, r *http.Request) (string, bool) {
+// runner names the runner container calling from the request's address.
+func (s *Server) runner(w http.ResponseWriter, r *http.Request) (string, bool) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.JobWait)
-	defer cancel()
-	repo, err := s.cfg.Jobs.repo(ctx, host)
-	if err != nil {
-		twirpError(w, http.StatusForbidden, "permission_denied", "this address is not running a job for the pool")
+	name, ok := s.cfg.Runners.name(host)
+	if !ok {
+		twirpError(w, http.StatusForbidden, "permission_denied", "this address is not a runner on this node")
 		return "", false
 	}
-	return repo, true
+	return name, true
+}
+
+// retry repeats an index call while the control plane doesn't know the
+// runner's job yet, up to JobWait.
+func retry[T any](ctx context.Context, s *Server, call func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.JobWait)
+	defer cancel()
+	for {
+		res, err := call(ctx)
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			return res, err
+		}
+		select {
+		case <-ctx.Done():
+			return res, err
+		case <-time.After(s.cfg.RetryEvery):
+		}
+	}
+}
+
+// indexError turns a control plane error into a Twirp error the toolkit
+// reports, keeping internal details in the agent's log.
+func (s *Server) indexError(w http.ResponseWriter, doing string, err error) {
+	switch connect.CodeOf(err) {
+	case connect.CodePermissionDenied:
+		twirpError(w, http.StatusForbidden, "permission_denied", connectMessage(err))
+	case connect.CodeInvalidArgument:
+		twirpError(w, http.StatusBadRequest, "invalid_argument", connectMessage(err))
+	case connect.CodeFailedPrecondition:
+		twirpError(w, http.StatusServiceUnavailable, "unavailable", connectMessage(err))
+	default:
+		s.cfg.Logger.Error(doing, "error", err)
+		twirpError(w, http.StatusBadGateway, "unavailable", doing+" failed: the control plane is unreachable")
+	}
+}
+
+func connectMessage(err error) string {
+	var ce *connect.Error
+	if errors.As(err, &ce) {
+		return ce.Message()
+	}
+	return err.Error()
 }
 
 // pending finds an open upload. Callers hold s.mu.
-func (s *Server) pending(repo, scope, key, version string) *upload {
+func (s *Server) pending(runner, scope, key, version string) *upload {
 	for _, u := range s.uploads {
-		e := u.entry
-		if e.Repo == repo && e.Scope == scope && e.Key == key && e.Version == version {
+		if u.runner == runner && u.scope == scope && u.key == key && u.version == version {
 			return u
 		}
 	}
@@ -545,22 +659,24 @@ func (s *Server) pending(repo, scope, key, version string) *upload {
 }
 
 // signedURL points at this server, on the host the runner used to reach it.
-func (s *Server) signedURL(r *http.Request, kind string, id int64) string {
+func (s *Server) signedURL(r *http.Request, id int64) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	path := "/" + kind + "/" + strconv.FormatInt(id, 10)
-	expires := strconv.FormatInt(s.cfg.Now().Add(urlTTL).Unix(), 10)
+	path := "/upload/" + strconv.FormatInt(id, 10)
+	expires := strconv.FormatInt(s.cfg.Now().Add(protocol.UploadTTL).Unix(), 10)
 	return scheme + "://" + r.Host + path + "?" + url.Values{"expires": {expires}, "sig": {s.sign(path, expires)}}.Encode()
 }
 
 func (s *Server) sign(path, expires string) string {
-	return hex.EncodeToString(hmacSHA256(s.secret, path+"\n"+expires))
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte(path + "\n" + expires))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Server) checkSignature(w http.ResponseWriter, r *http.Request, kind string) (int64, bool) {
-	id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/"+kind+"/"), 10, 64)
+func (s *Server) checkSignature(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/upload/"), 10, 64)
 	query := r.URL.Query()
 	expires, expiresErr := strconv.ParseInt(query.Get("expires"), 10, 64)
 	sig, sigErr := hex.DecodeString(query.Get("sig"))
@@ -584,10 +700,6 @@ func (s *Server) fail(w http.ResponseWriter, doing string, err error) {
 func (s *Server) failBlob(w http.ResponseWriter, doing string, err error) {
 	s.cfg.Logger.Error(doing, "error", err)
 	http.Error(w, doing+" failed", http.StatusInternalServerError)
-}
-
-func archiveKey(id int64) string {
-	return "archives/" + strconv.FormatInt(id, 10)
 }
 
 // blockPath hashes the client's block id into a safe file name.
@@ -668,20 +780,4 @@ func twirpError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "msg": msg})
-}
-
-// trackingWriter notes whether a response has started.
-type trackingWriter struct {
-	http.ResponseWriter
-	started bool
-}
-
-func (t *trackingWriter) WriteHeader(status int) {
-	t.started = true
-	t.ResponseWriter.WriteHeader(status)
-}
-
-func (t *trackingWriter) Write(b []byte) (int, error) {
-	t.started = true
-	return t.ResponseWriter.Write(b)
 }

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughts-on-things/freelane-ci/main/schemas/pools.schema.json",
+  "title": "Freelane control plane pools",
+  "description": "The runner pools a Freelane control plane serves. Each pool is one GitHub runner scale set; workflows target it with runs-on: <pool name>.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pools"],
+  "properties": {
+    "pools": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+      "additionalProperties": { "$ref": "#/$defs/pool" }
+    }
+  },
+  "$defs": {
+    "pool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "max_runners"],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "Where the scale set registers: an org login, or owner/name for one repository.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9_.-]+)?$",
+          "examples": ["my-org", "my-org/app"]
+        },
+        "runner_group_id": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "Runner group of an org scope. 1 is the default group."
+        },
+        "arch": {
+          "enum": ["amd64", "arm64"],
+          "default": "amd64",
+          "description": "CPU architecture; only agents on matching hosts run the pool."
+        },
+        "image": {
+          "type": "string",
+          "description": "Runner image with a fixed tag. Defaults to the runner built with the control plane; required for development builds."
+        },
+        "cpus": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "CPUs per runner, such as 2 or 1.5. Unlimited when unset."
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[0-9]+[kKmMgG]?$",
+          "description": "Memory per runner, such as 512m or 4g. Unlimited when unset."
+        },
+        "min_runners": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Idle runners kept warm."
+        },
+        "max_runners": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Most runners at once, across every agent."
+        }
+      }
+    }
+  }
+}

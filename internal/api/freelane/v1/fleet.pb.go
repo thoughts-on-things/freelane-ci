@@ -22,14 +22,79 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type Runner_State int32
+
+const (
+	Runner_STATE_UNSPECIFIED Runner_State = 0
+	// Placed on an agent, not yet started.
+	Runner_STATE_PENDING  Runner_State = 1
+	Runner_STATE_STARTING Runner_State = 2
+	Runner_STATE_IDLE     Runner_State = 3
+	Runner_STATE_BUSY     Runner_State = 4
+	Runner_STATE_REMOVING Runner_State = 5
+)
+
+// Enum value maps for Runner_State.
+var (
+	Runner_State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "STATE_PENDING",
+		2: "STATE_STARTING",
+		3: "STATE_IDLE",
+		4: "STATE_BUSY",
+		5: "STATE_REMOVING",
+	}
+	Runner_State_value = map[string]int32{
+		"STATE_UNSPECIFIED": 0,
+		"STATE_PENDING":     1,
+		"STATE_STARTING":    2,
+		"STATE_IDLE":        3,
+		"STATE_BUSY":        4,
+		"STATE_REMOVING":    5,
+	}
+)
+
+func (x Runner_State) Enum() *Runner_State {
+	p := new(Runner_State)
+	*p = x
+	return p
+}
+
+func (x Runner_State) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Runner_State) Descriptor() protoreflect.EnumDescriptor {
+	return file_freelane_v1_fleet_proto_enumTypes[0].Descriptor()
+}
+
+func (Runner_State) Type() protoreflect.EnumType {
+	return &file_freelane_v1_fleet_proto_enumTypes[0]
+}
+
+func (x Runner_State) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Runner_State.Descriptor instead.
+func (Runner_State) EnumDescriptor() ([]byte, []int) {
+	return file_freelane_v1_fleet_proto_rawDescGZIP(), []int{5, 0}
+}
+
 type Problem_Kind int32
 
 const (
 	Problem_KIND_UNSPECIFIED Problem_Kind = 0
-	// Jobs wait because every runner the pool may start is busy.
+	// Jobs wait because the pool runs as many runners as it may.
 	Problem_KIND_AT_CAPACITY Problem_Kind = 1
+	// Jobs wait because no online agent serving the pool has a free slot.
+	Problem_KIND_NO_AGENT Problem_Kind = 2
 	// A job waits for a runner although the pool has room.
-	Problem_KIND_SLOW_START Problem_Kind = 2
+	Problem_KIND_SLOW_START Problem_Kind = 3
+	// An agent stopped reporting.
+	Problem_KIND_AGENT_OFFLINE Problem_Kind = 4
+	// No control plane replica is listening for the pool's jobs.
+	Problem_KIND_NOT_LISTENING Problem_Kind = 5
 )
 
 // Enum value maps for Problem_Kind.
@@ -37,12 +102,18 @@ var (
 	Problem_Kind_name = map[int32]string{
 		0: "KIND_UNSPECIFIED",
 		1: "KIND_AT_CAPACITY",
-		2: "KIND_SLOW_START",
+		2: "KIND_NO_AGENT",
+		3: "KIND_SLOW_START",
+		4: "KIND_AGENT_OFFLINE",
+		5: "KIND_NOT_LISTENING",
 	}
 	Problem_Kind_value = map[string]int32{
-		"KIND_UNSPECIFIED": 0,
-		"KIND_AT_CAPACITY": 1,
-		"KIND_SLOW_START":  2,
+		"KIND_UNSPECIFIED":   0,
+		"KIND_AT_CAPACITY":   1,
+		"KIND_NO_AGENT":      2,
+		"KIND_SLOW_START":    3,
+		"KIND_AGENT_OFFLINE": 4,
+		"KIND_NOT_LISTENING": 5,
 	}
 )
 
@@ -57,11 +128,11 @@ func (x Problem_Kind) String() string {
 }
 
 func (Problem_Kind) Descriptor() protoreflect.EnumDescriptor {
-	return file_freelane_v1_fleet_proto_enumTypes[0].Descriptor()
+	return file_freelane_v1_fleet_proto_enumTypes[1].Descriptor()
 }
 
 func (Problem_Kind) Type() protoreflect.EnumType {
-	return &file_freelane_v1_fleet_proto_enumTypes[0]
+	return &file_freelane_v1_fleet_proto_enumTypes[1]
 }
 
 func (x Problem_Kind) Number() protoreflect.EnumNumber {
@@ -153,23 +224,17 @@ func (x *WatchResponse) GetFleet() *Fleet {
 	return nil
 }
 
-// Fleet is everything freelaned knows since it started. It keeps no history
-// across restarts.
+// Fleet is the live state of every pool and agent.
 type Fleet struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
-	Pool    *Pool                  `protobuf:"bytes,1,opt,name=pool,proto3" json:"pool,omitempty"`
-	Runners []*Runner              `protobuf:"bytes,2,rep,name=runners,proto3" json:"runners,omitempty"`
+	Pools   []*Pool                `protobuf:"bytes,1,rep,name=pools,proto3" json:"pools,omitempty"`
+	Agents  []*Agent               `protobuf:"bytes,2,rep,name=agents,proto3" json:"agents,omitempty"`
+	Runners []*Runner              `protobuf:"bytes,3,rep,name=runners,proto3" json:"runners,omitempty"`
 	// Waiting and running jobs, then the most recent finished ones, newest first.
-	Jobs     []*Job     `protobuf:"bytes,3,rep,name=jobs,proto3" json:"jobs,omitempty"`
-	Problems []*Problem `protobuf:"bytes,4,rep,name=problems,proto3" json:"problems,omitempty"`
-	// Most runners busy in each of the last 60 minutes, oldest first. Minutes
-	// before the daemon started are left out.
-	BusyPerMinute []int32 `protobuf:"varint,5,rep,packed,name=busy_per_minute,json=busyPerMinute,proto3" json:"busy_per_minute,omitempty"`
-	// Jobs GitHub has assigned to the pool that no runner has picked up yet.
-	Waiting   int32                  `protobuf:"varint,6,opt,name=waiting,proto3" json:"waiting,omitempty"`
-	StartedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	// The daemon's clock when it sent this, so clients can correct for skew.
-	Now           *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=now,proto3" json:"now,omitempty"`
+	Jobs     []*Job     `protobuf:"bytes,4,rep,name=jobs,proto3" json:"jobs,omitempty"`
+	Problems []*Problem `protobuf:"bytes,5,rep,name=problems,proto3" json:"problems,omitempty"`
+	// The control plane's clock when it sent this, so clients can correct for skew.
+	Now           *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=now,proto3" json:"now,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -204,9 +269,16 @@ func (*Fleet) Descriptor() ([]byte, []int) {
 	return file_freelane_v1_fleet_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *Fleet) GetPool() *Pool {
+func (x *Fleet) GetPools() []*Pool {
 	if x != nil {
-		return x.Pool
+		return x.Pools
+	}
+	return nil
+}
+
+func (x *Fleet) GetAgents() []*Agent {
+	if x != nil {
+		return x.Agents
 	}
 	return nil
 }
@@ -232,27 +304,6 @@ func (x *Fleet) GetProblems() []*Problem {
 	return nil
 }
 
-func (x *Fleet) GetBusyPerMinute() []int32 {
-	if x != nil {
-		return x.BusyPerMinute
-	}
-	return nil
-}
-
-func (x *Fleet) GetWaiting() int32 {
-	if x != nil {
-		return x.Waiting
-	}
-	return 0
-}
-
-func (x *Fleet) GetStartedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.StartedAt
-	}
-	return nil
-}
-
 func (x *Fleet) GetNow() *timestamppb.Timestamp {
 	if x != nil {
 		return x.Now
@@ -260,18 +311,24 @@ func (x *Fleet) GetNow() *timestamppb.Timestamp {
 	return nil
 }
 
-// Pool is the runner scale set and how its runners are made.
+// Pool is one runner scale set: a runs-on label and how its runners are made.
 type Pool struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	ScaleSetId int64                  `protobuf:"varint,2,opt,name=scale_set_id,json=scaleSetId,proto3" json:"scale_set_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The org login or owner/name the scale set is registered to.
-	Scope      string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
-	MinRunners int32  `protobuf:"varint,4,opt,name=min_runners,json=minRunners,proto3" json:"min_runners,omitempty"`
-	MaxRunners int32  `protobuf:"varint,5,opt,name=max_runners,json=maxRunners,proto3" json:"max_runners,omitempty"`
-	Backend    string `protobuf:"bytes,6,opt,name=backend,proto3" json:"backend,omitempty"`
-	// How the pool is configured, in the variables that set it.
-	Settings      []*Setting `protobuf:"bytes,7,rep,name=settings,proto3" json:"settings,omitempty"`
+	Scope      string `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
+	ScaleSetId int64  `protobuf:"varint,3,opt,name=scale_set_id,json=scaleSetId,proto3" json:"scale_set_id,omitempty"`
+	// GOARCH its runners need, such as amd64 or arm64.
+	Arch        string `protobuf:"bytes,4,opt,name=arch,proto3" json:"arch,omitempty"`
+	Image       string `protobuf:"bytes,5,opt,name=image,proto3" json:"image,omitempty"`
+	NanoCpus    int64  `protobuf:"varint,6,opt,name=nano_cpus,json=nanoCpus,proto3" json:"nano_cpus,omitempty"`
+	MemoryBytes int64  `protobuf:"varint,7,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	MinRunners  int32  `protobuf:"varint,8,opt,name=min_runners,json=minRunners,proto3" json:"min_runners,omitempty"`
+	MaxRunners  int32  `protobuf:"varint,9,opt,name=max_runners,json=maxRunners,proto3" json:"max_runners,omitempty"`
+	// Jobs GitHub assigned to the pool that no runner has picked up yet.
+	Waiting int32 `protobuf:"varint,10,opt,name=waiting,proto3" json:"waiting,omitempty"`
+	// Whether a control plane replica is listening for its jobs.
+	Listening     bool `protobuf:"varint,11,opt,name=listening,proto3" json:"listening,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -313,6 +370,13 @@ func (x *Pool) GetName() string {
 	return ""
 }
 
+func (x *Pool) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
 func (x *Pool) GetScaleSetId() int64 {
 	if x != nil {
 		return x.ScaleSetId
@@ -320,11 +384,32 @@ func (x *Pool) GetScaleSetId() int64 {
 	return 0
 }
 
-func (x *Pool) GetScope() string {
+func (x *Pool) GetArch() string {
 	if x != nil {
-		return x.Scope
+		return x.Arch
 	}
 	return ""
+}
+
+func (x *Pool) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *Pool) GetNanoCpus() int64 {
+	if x != nil {
+		return x.NanoCpus
+	}
+	return 0
+}
+
+func (x *Pool) GetMemoryBytes() int64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
 }
 
 func (x *Pool) GetMinRunners() int32 {
@@ -341,43 +426,50 @@ func (x *Pool) GetMaxRunners() int32 {
 	return 0
 }
 
-func (x *Pool) GetBackend() string {
+func (x *Pool) GetWaiting() int32 {
 	if x != nil {
-		return x.Backend
+		return x.Waiting
 	}
-	return ""
+	return 0
 }
 
-func (x *Pool) GetSettings() []*Setting {
+func (x *Pool) GetListening() bool {
 	if x != nil {
-		return x.Settings
+		return x.Listening
 	}
-	return nil
+	return false
 }
 
-type Setting struct {
+type Agent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
-	Help          string                 `protobuf:"bytes,3,opt,name=help,proto3" json:"help,omitempty"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Arch          string                 `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
+	Slots         int32                  `protobuf:"varint,4,opt,name=slots,proto3" json:"slots,omitempty"`
+	Pools         []string               `protobuf:"bytes,5,rep,name=pools,proto3" json:"pools,omitempty"`
+	Version       string                 `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
+	Cache         bool                   `protobuf:"varint,7,opt,name=cache,proto3" json:"cache,omitempty"`
+	Online        bool                   `protobuf:"varint,8,opt,name=online,proto3" json:"online,omitempty"`
+	LastSeenAt    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_seen_at,json=lastSeenAt,proto3" json:"last_seen_at,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Setting) Reset() {
-	*x = Setting{}
+func (x *Agent) Reset() {
+	*x = Agent{}
 	mi := &file_freelane_v1_fleet_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Setting) String() string {
+func (x *Agent) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Setting) ProtoMessage() {}
+func (*Agent) ProtoMessage() {}
 
-func (x *Setting) ProtoReflect() protoreflect.Message {
+func (x *Agent) ProtoReflect() protoreflect.Message {
 	mi := &file_freelane_v1_fleet_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -389,40 +481,90 @@ func (x *Setting) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Setting.ProtoReflect.Descriptor instead.
-func (*Setting) Descriptor() ([]byte, []int) {
+// Deprecated: Use Agent.ProtoReflect.Descriptor instead.
+func (*Agent) Descriptor() ([]byte, []int) {
 	return file_freelane_v1_fleet_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *Setting) GetName() string {
+func (x *Agent) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Agent) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-func (x *Setting) GetValue() string {
+func (x *Agent) GetArch() string {
 	if x != nil {
-		return x.Value
+		return x.Arch
 	}
 	return ""
 }
 
-func (x *Setting) GetHelp() string {
+func (x *Agent) GetSlots() int32 {
 	if x != nil {
-		return x.Help
+		return x.Slots
+	}
+	return 0
+}
+
+func (x *Agent) GetPools() []string {
+	if x != nil {
+		return x.Pools
+	}
+	return nil
+}
+
+func (x *Agent) GetVersion() string {
+	if x != nil {
+		return x.Version
 	}
 	return ""
+}
+
+func (x *Agent) GetCache() bool {
+	if x != nil {
+		return x.Cache
+	}
+	return false
+}
+
+func (x *Agent) GetOnline() bool {
+	if x != nil {
+		return x.Online
+	}
+	return false
+}
+
+func (x *Agent) GetLastSeenAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSeenAt
+	}
+	return nil
+}
+
+func (x *Agent) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
 }
 
 type Runner struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Busy  bool                   `protobuf:"varint,2,opt,name=busy,proto3" json:"busy,omitempty"`
-	// When freelaned first saw the runner.
-	Since *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=since,proto3" json:"since,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Pool    string                 `protobuf:"bytes,2,opt,name=pool,proto3" json:"pool,omitempty"`
+	AgentId string                 `protobuf:"bytes,3,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	State   Runner_State           `protobuf:"varint,4,opt,name=state,proto3,enum=freelane.v1.Runner_State" json:"state,omitempty"`
+	Since   *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=since,proto3" json:"since,omitempty"`
 	// The job it is running, when busy.
-	JobId         int64 `protobuf:"varint,4,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	JobId         int64 `protobuf:"varint,6,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -464,11 +606,25 @@ func (x *Runner) GetName() string {
 	return ""
 }
 
-func (x *Runner) GetBusy() bool {
+func (x *Runner) GetPool() string {
 	if x != nil {
-		return x.Busy
+		return x.Pool
 	}
-	return false
+	return ""
+}
+
+func (x *Runner) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *Runner) GetState() Runner_State {
+	if x != nil {
+		return x.State
+	}
+	return Runner_STATE_UNSPECIFIED
 }
 
 func (x *Runner) GetSince() *timestamppb.Timestamp {
@@ -488,23 +644,25 @@ func (x *Runner) GetJobId() int64 {
 type Job struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// GitHub's runner request ID, stable across the job's lifecycle.
-	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id   int64  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Pool string `protobuf:"bytes,2,opt,name=pool,proto3" json:"pool,omitempty"`
 	// owner/name
-	Repository string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
 	// Workflow file name, such as ci.yml.
-	Workflow string                 `protobuf:"bytes,3,opt,name=workflow,proto3" json:"workflow,omitempty"`
-	Name     string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
-	RunId    int64                  `protobuf:"varint,5,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Event    string                 `protobuf:"bytes,6,opt,name=event,proto3" json:"event,omitempty"`
-	Runner   string                 `protobuf:"bytes,7,opt,name=runner,proto3" json:"runner,omitempty"`
-	QueuedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=queued_at,json=queuedAt,proto3" json:"queued_at,omitempty"`
-	// When GitHub handed the job to this pool.
-	AssignedAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=assigned_at,json=assignedAt,proto3" json:"assigned_at,omitempty"`
+	Workflow string                 `protobuf:"bytes,4,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	Name     string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	RunId    int64                  `protobuf:"varint,6,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Event    string                 `protobuf:"bytes,7,opt,name=event,proto3" json:"event,omitempty"`
+	Runner   string                 `protobuf:"bytes,8,opt,name=runner,proto3" json:"runner,omitempty"`
+	AgentId  string                 `protobuf:"bytes,9,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	QueuedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=queued_at,json=queuedAt,proto3" json:"queued_at,omitempty"`
+	// When GitHub handed the job to the pool.
+	AssignedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=assigned_at,json=assignedAt,proto3" json:"assigned_at,omitempty"`
 	// When a runner picked it up.
-	StartedAt  *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	FinishedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	StartedAt  *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	FinishedAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
 	// GitHub's result once finished, such as succeeded, failed or canceled.
-	Result        string `protobuf:"bytes,12,opt,name=result,proto3" json:"result,omitempty"`
+	Result        string `protobuf:"bytes,14,opt,name=result,proto3" json:"result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -544,6 +702,13 @@ func (x *Job) GetId() int64 {
 		return x.Id
 	}
 	return 0
+}
+
+func (x *Job) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
 }
 
 func (x *Job) GetRepository() string {
@@ -588,6 +753,13 @@ func (x *Job) GetRunner() string {
 	return ""
 }
 
+func (x *Job) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
 func (x *Job) GetQueuedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.QueuedAt
@@ -624,13 +796,14 @@ func (x *Job) GetResult() string {
 }
 
 type Problem struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Kind   Problem_Kind           `protobuf:"varint,1,opt,name=kind,proto3,enum=freelane.v1.Problem_Kind" json:"kind,omitempty"`
-	Title  string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Detail string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
-	Since  *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=since,proto3" json:"since,omitempty"`
-	// The job it is about, when there is one.
-	JobId         int64 `protobuf:"varint,5,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          Problem_Kind           `protobuf:"varint,1,opt,name=kind,proto3,enum=freelane.v1.Problem_Kind" json:"kind,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Detail        string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	Since         *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=since,proto3" json:"since,omitempty"`
+	Pool          string                 `protobuf:"bytes,5,opt,name=pool,proto3" json:"pool,omitempty"`
+	AgentId       string                 `protobuf:"bytes,6,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	JobId         int64                  `protobuf:"varint,7,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -693,11 +866,237 @@ func (x *Problem) GetSince() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Problem) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
+func (x *Problem) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
 func (x *Problem) GetJobId() int64 {
 	if x != nil {
 		return x.JobId
 	}
 	return 0
+}
+
+type ListJobsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty for every pool.
+	Pool string `protobuf:"bytes,1,opt,name=pool,proto3" json:"pool,omitempty"`
+	// owner/name, empty for every repository.
+	Repository string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	PageSize   int32  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// From the previous response; empty for the first page.
+	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobsRequest) Reset() {
+	*x = ListJobsRequest{}
+	mi := &file_freelane_v1_fleet_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobsRequest) ProtoMessage() {}
+
+func (x *ListJobsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_fleet_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobsRequest.ProtoReflect.Descriptor instead.
+func (*ListJobsRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_fleet_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListJobsRequest) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
+func (x *ListJobsRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *ListJobsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListJobsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListJobsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Jobs  []*Job                 `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
+	// Empty on the last page.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobsResponse) Reset() {
+	*x = ListJobsResponse{}
+	mi := &file_freelane_v1_fleet_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobsResponse) ProtoMessage() {}
+
+func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_fleet_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobsResponse.ProtoReflect.Descriptor instead.
+func (*ListJobsResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_fleet_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ListJobsResponse) GetJobs() []*Job {
+	if x != nil {
+		return x.Jobs
+	}
+	return nil
+}
+
+func (x *ListJobsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type GetJobRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetJobRequest) Reset() {
+	*x = GetJobRequest{}
+	mi := &file_freelane_v1_fleet_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetJobRequest) ProtoMessage() {}
+
+func (x *GetJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_fleet_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetJobRequest.ProtoReflect.Descriptor instead.
+func (*GetJobRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_fleet_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetJobRequest) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+type GetJobResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Job           *Job                   `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetJobResponse) Reset() {
+	*x = GetJobResponse{}
+	mi := &file_freelane_v1_fleet_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetJobResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetJobResponse) ProtoMessage() {}
+
+func (x *GetJobResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_fleet_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetJobResponse.ProtoReflect.Descriptor instead.
+func (*GetJobResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_fleet_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GetJobResponse) GetJob() *Job {
+	if x != nil {
+		return x.Job
+	}
+	return nil
 }
 
 var File_freelane_v1_fleet_proto protoreflect.FileDescriptor
@@ -707,68 +1106,115 @@ const file_freelane_v1_fleet_proto_rawDesc = "" +
 	"\x17freelane/v1/fleet.proto\x12\vfreelane.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0e\n" +
 	"\fWatchRequest\"9\n" +
 	"\rWatchResponse\x12(\n" +
-	"\x05fleet\x18\x01 \x01(\v2\x12.freelane.v1.FleetR\x05fleet\"\xe0\x02\n" +
-	"\x05Fleet\x12%\n" +
-	"\x04pool\x18\x01 \x01(\v2\x11.freelane.v1.PoolR\x04pool\x12-\n" +
-	"\arunners\x18\x02 \x03(\v2\x13.freelane.v1.RunnerR\arunners\x12$\n" +
-	"\x04jobs\x18\x03 \x03(\v2\x10.freelane.v1.JobR\x04jobs\x120\n" +
-	"\bproblems\x18\x04 \x03(\v2\x14.freelane.v1.ProblemR\bproblems\x12&\n" +
-	"\x0fbusy_per_minute\x18\x05 \x03(\x05R\rbusyPerMinute\x12\x18\n" +
-	"\awaiting\x18\x06 \x01(\x05R\awaiting\x129\n" +
-	"\n" +
-	"started_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12,\n" +
-	"\x03now\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x03now\"\xe0\x01\n" +
+	"\x05fleet\x18\x01 \x01(\v2\x12.freelane.v1.FleetR\x05fleet\"\x91\x02\n" +
+	"\x05Fleet\x12'\n" +
+	"\x05pools\x18\x01 \x03(\v2\x11.freelane.v1.PoolR\x05pools\x12*\n" +
+	"\x06agents\x18\x02 \x03(\v2\x12.freelane.v1.AgentR\x06agents\x12-\n" +
+	"\arunners\x18\x03 \x03(\v2\x13.freelane.v1.RunnerR\arunners\x12$\n" +
+	"\x04jobs\x18\x04 \x03(\v2\x10.freelane.v1.JobR\x04jobs\x120\n" +
+	"\bproblems\x18\x05 \x03(\v2\x14.freelane.v1.ProblemR\bproblems\x12,\n" +
+	"\x03now\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x03now\"\xb6\x02\n" +
 	"\x04Pool\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
-	"\fscale_set_id\x18\x02 \x01(\x03R\n" +
-	"scaleSetId\x12\x14\n" +
-	"\x05scope\x18\x03 \x01(\tR\x05scope\x12\x1f\n" +
-	"\vmin_runners\x18\x04 \x01(\x05R\n" +
-	"minRunners\x12\x1f\n" +
-	"\vmax_runners\x18\x05 \x01(\x05R\n" +
-	"maxRunners\x12\x18\n" +
-	"\abackend\x18\x06 \x01(\tR\abackend\x120\n" +
-	"\bsettings\x18\a \x03(\v2\x14.freelane.v1.SettingR\bsettings\"G\n" +
-	"\aSetting\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\x12\x12\n" +
-	"\x04help\x18\x03 \x01(\tR\x04help\"y\n" +
+	"\x05scope\x18\x02 \x01(\tR\x05scope\x12 \n" +
+	"\fscale_set_id\x18\x03 \x01(\x03R\n" +
+	"scaleSetId\x12\x12\n" +
+	"\x04arch\x18\x04 \x01(\tR\x04arch\x12\x14\n" +
+	"\x05image\x18\x05 \x01(\tR\x05image\x12\x1b\n" +
+	"\tnano_cpus\x18\x06 \x01(\x03R\bnanoCpus\x12!\n" +
+	"\fmemory_bytes\x18\a \x01(\x03R\vmemoryBytes\x12\x1f\n" +
+	"\vmin_runners\x18\b \x01(\x05R\n" +
+	"minRunners\x12\x1f\n" +
+	"\vmax_runners\x18\t \x01(\x05R\n" +
+	"maxRunners\x12\x18\n" +
+	"\awaiting\x18\n" +
+	" \x01(\x05R\awaiting\x12\x1c\n" +
+	"\tlistening\x18\v \x01(\bR\tlistening\"\xac\x02\n" +
+	"\x05Agent\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04arch\x18\x03 \x01(\tR\x04arch\x12\x14\n" +
+	"\x05slots\x18\x04 \x01(\x05R\x05slots\x12\x14\n" +
+	"\x05pools\x18\x05 \x03(\tR\x05pools\x12\x18\n" +
+	"\aversion\x18\x06 \x01(\tR\aversion\x12\x14\n" +
+	"\x05cache\x18\a \x01(\bR\x05cache\x12\x16\n" +
+	"\x06online\x18\b \x01(\bR\x06online\x12<\n" +
+	"\flast_seen_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"lastSeenAt\x129\n" +
+	"\n" +
+	"created_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xc0\x02\n" +
 	"\x06Runner\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04busy\x18\x02 \x01(\bR\x04busy\x120\n" +
-	"\x05since\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x15\n" +
-	"\x06job_id\x18\x04 \x01(\x03R\x05jobId\"\xb0\x03\n" +
-	"\x03Job\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1e\n" +
+	"\x04pool\x18\x02 \x01(\tR\x04pool\x12\x19\n" +
+	"\bagent_id\x18\x03 \x01(\tR\aagentId\x12/\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x19.freelane.v1.Runner.StateR\x05state\x120\n" +
+	"\x05since\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x15\n" +
+	"\x06job_id\x18\x06 \x01(\x03R\x05jobId\"y\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rSTATE_PENDING\x10\x01\x12\x12\n" +
+	"\x0eSTATE_STARTING\x10\x02\x12\x0e\n" +
 	"\n" +
-	"repository\x18\x02 \x01(\tR\n" +
+	"STATE_IDLE\x10\x03\x12\x0e\n" +
+	"\n" +
+	"STATE_BUSY\x10\x04\x12\x12\n" +
+	"\x0eSTATE_REMOVING\x10\x05\"\xdf\x03\n" +
+	"\x03Job\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
+	"\x04pool\x18\x02 \x01(\tR\x04pool\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
 	"repository\x12\x1a\n" +
-	"\bworkflow\x18\x03 \x01(\tR\bworkflow\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\x12\x15\n" +
-	"\x06run_id\x18\x05 \x01(\x03R\x05runId\x12\x14\n" +
-	"\x05event\x18\x06 \x01(\tR\x05event\x12\x16\n" +
-	"\x06runner\x18\a \x01(\tR\x06runner\x127\n" +
-	"\tqueued_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\bqueuedAt\x12;\n" +
-	"\vassigned_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"\bworkflow\x18\x04 \x01(\tR\bworkflow\x12\x12\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x12\x15\n" +
+	"\x06run_id\x18\x06 \x01(\x03R\x05runId\x12\x14\n" +
+	"\x05event\x18\a \x01(\tR\x05event\x12\x16\n" +
+	"\x06runner\x18\b \x01(\tR\x06runner\x12\x19\n" +
+	"\bagent_id\x18\t \x01(\tR\aagentId\x127\n" +
+	"\tqueued_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\bqueuedAt\x12;\n" +
+	"\vassigned_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"assignedAt\x129\n" +
 	"\n" +
-	"started_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
-	"\vfinished_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"started_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
+	"\vfinished_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"finishedAt\x12\x16\n" +
-	"\x06result\x18\f \x01(\tR\x06result\"\xf8\x01\n" +
+	"\x06result\x18\x0e \x01(\tR\x06result\"\xeb\x02\n" +
 	"\aProblem\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.freelane.v1.Problem.KindR\x04kind\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x120\n" +
-	"\x05since\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x15\n" +
-	"\x06job_id\x18\x05 \x01(\x03R\x05jobId\"G\n" +
+	"\x05since\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x12\n" +
+	"\x04pool\x18\x05 \x01(\tR\x04pool\x12\x19\n" +
+	"\bagent_id\x18\x06 \x01(\tR\aagentId\x12\x15\n" +
+	"\x06job_id\x18\a \x01(\x03R\x05jobId\"\x8a\x01\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10KIND_AT_CAPACITY\x10\x01\x12\x13\n" +
-	"\x0fKIND_SLOW_START\x10\x022R\n" +
+	"\x10KIND_AT_CAPACITY\x10\x01\x12\x11\n" +
+	"\rKIND_NO_AGENT\x10\x02\x12\x13\n" +
+	"\x0fKIND_SLOW_START\x10\x03\x12\x16\n" +
+	"\x12KIND_AGENT_OFFLINE\x10\x04\x12\x16\n" +
+	"\x12KIND_NOT_LISTENING\x10\x05\"\x81\x01\n" +
+	"\x0fListJobsRequest\x12\x12\n" +
+	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\x12\x1b\n" +
+	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\"`\n" +
+	"\x10ListJobsResponse\x12$\n" +
+	"\x04jobs\x18\x01 \x03(\v2\x10.freelane.v1.JobR\x04jobs\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x1f\n" +
+	"\rGetJobRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"4\n" +
+	"\x0eGetJobResponse\x12\"\n" +
+	"\x03job\x18\x01 \x01(\v2\x10.freelane.v1.JobR\x03job2\xe2\x01\n" +
 	"\fFleetService\x12B\n" +
-	"\x05Watch\x12\x19.freelane.v1.WatchRequest\x1a\x1a.freelane.v1.WatchResponse\"\x000\x01BOZMgithub.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1b\x06proto3"
+	"\x05Watch\x12\x19.freelane.v1.WatchRequest\x1a\x1a.freelane.v1.WatchResponse\"\x000\x01\x12I\n" +
+	"\bListJobs\x12\x1c.freelane.v1.ListJobsRequest\x1a\x1d.freelane.v1.ListJobsResponse\"\x00\x12C\n" +
+	"\x06GetJob\x12\x1a.freelane.v1.GetJobRequest\x1a\x1b.freelane.v1.GetJobResponse\"\x00BOZMgithub.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1b\x06proto3"
 
 var (
 	file_freelane_v1_fleet_proto_rawDescOnce sync.Once
@@ -782,43 +1228,56 @@ func file_freelane_v1_fleet_proto_rawDescGZIP() []byte {
 	return file_freelane_v1_fleet_proto_rawDescData
 }
 
-var file_freelane_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_freelane_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_freelane_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_freelane_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_freelane_v1_fleet_proto_goTypes = []any{
-	(Problem_Kind)(0),             // 0: freelane.v1.Problem.Kind
-	(*WatchRequest)(nil),          // 1: freelane.v1.WatchRequest
-	(*WatchResponse)(nil),         // 2: freelane.v1.WatchResponse
-	(*Fleet)(nil),                 // 3: freelane.v1.Fleet
-	(*Pool)(nil),                  // 4: freelane.v1.Pool
-	(*Setting)(nil),               // 5: freelane.v1.Setting
-	(*Runner)(nil),                // 6: freelane.v1.Runner
-	(*Job)(nil),                   // 7: freelane.v1.Job
-	(*Problem)(nil),               // 8: freelane.v1.Problem
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(Runner_State)(0),             // 0: freelane.v1.Runner.State
+	(Problem_Kind)(0),             // 1: freelane.v1.Problem.Kind
+	(*WatchRequest)(nil),          // 2: freelane.v1.WatchRequest
+	(*WatchResponse)(nil),         // 3: freelane.v1.WatchResponse
+	(*Fleet)(nil),                 // 4: freelane.v1.Fleet
+	(*Pool)(nil),                  // 5: freelane.v1.Pool
+	(*Agent)(nil),                 // 6: freelane.v1.Agent
+	(*Runner)(nil),                // 7: freelane.v1.Runner
+	(*Job)(nil),                   // 8: freelane.v1.Job
+	(*Problem)(nil),               // 9: freelane.v1.Problem
+	(*ListJobsRequest)(nil),       // 10: freelane.v1.ListJobsRequest
+	(*ListJobsResponse)(nil),      // 11: freelane.v1.ListJobsResponse
+	(*GetJobRequest)(nil),         // 12: freelane.v1.GetJobRequest
+	(*GetJobResponse)(nil),        // 13: freelane.v1.GetJobResponse
+	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
 }
 var file_freelane_v1_fleet_proto_depIdxs = []int32{
-	3,  // 0: freelane.v1.WatchResponse.fleet:type_name -> freelane.v1.Fleet
-	4,  // 1: freelane.v1.Fleet.pool:type_name -> freelane.v1.Pool
-	6,  // 2: freelane.v1.Fleet.runners:type_name -> freelane.v1.Runner
-	7,  // 3: freelane.v1.Fleet.jobs:type_name -> freelane.v1.Job
-	8,  // 4: freelane.v1.Fleet.problems:type_name -> freelane.v1.Problem
-	9,  // 5: freelane.v1.Fleet.started_at:type_name -> google.protobuf.Timestamp
-	9,  // 6: freelane.v1.Fleet.now:type_name -> google.protobuf.Timestamp
-	5,  // 7: freelane.v1.Pool.settings:type_name -> freelane.v1.Setting
-	9,  // 8: freelane.v1.Runner.since:type_name -> google.protobuf.Timestamp
-	9,  // 9: freelane.v1.Job.queued_at:type_name -> google.protobuf.Timestamp
-	9,  // 10: freelane.v1.Job.assigned_at:type_name -> google.protobuf.Timestamp
-	9,  // 11: freelane.v1.Job.started_at:type_name -> google.protobuf.Timestamp
-	9,  // 12: freelane.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
-	0,  // 13: freelane.v1.Problem.kind:type_name -> freelane.v1.Problem.Kind
-	9,  // 14: freelane.v1.Problem.since:type_name -> google.protobuf.Timestamp
-	1,  // 15: freelane.v1.FleetService.Watch:input_type -> freelane.v1.WatchRequest
-	2,  // 16: freelane.v1.FleetService.Watch:output_type -> freelane.v1.WatchResponse
-	16, // [16:17] is the sub-list for method output_type
-	15, // [15:16] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	4,  // 0: freelane.v1.WatchResponse.fleet:type_name -> freelane.v1.Fleet
+	5,  // 1: freelane.v1.Fleet.pools:type_name -> freelane.v1.Pool
+	6,  // 2: freelane.v1.Fleet.agents:type_name -> freelane.v1.Agent
+	7,  // 3: freelane.v1.Fleet.runners:type_name -> freelane.v1.Runner
+	8,  // 4: freelane.v1.Fleet.jobs:type_name -> freelane.v1.Job
+	9,  // 5: freelane.v1.Fleet.problems:type_name -> freelane.v1.Problem
+	14, // 6: freelane.v1.Fleet.now:type_name -> google.protobuf.Timestamp
+	14, // 7: freelane.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
+	14, // 8: freelane.v1.Agent.created_at:type_name -> google.protobuf.Timestamp
+	0,  // 9: freelane.v1.Runner.state:type_name -> freelane.v1.Runner.State
+	14, // 10: freelane.v1.Runner.since:type_name -> google.protobuf.Timestamp
+	14, // 11: freelane.v1.Job.queued_at:type_name -> google.protobuf.Timestamp
+	14, // 12: freelane.v1.Job.assigned_at:type_name -> google.protobuf.Timestamp
+	14, // 13: freelane.v1.Job.started_at:type_name -> google.protobuf.Timestamp
+	14, // 14: freelane.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
+	1,  // 15: freelane.v1.Problem.kind:type_name -> freelane.v1.Problem.Kind
+	14, // 16: freelane.v1.Problem.since:type_name -> google.protobuf.Timestamp
+	8,  // 17: freelane.v1.ListJobsResponse.jobs:type_name -> freelane.v1.Job
+	8,  // 18: freelane.v1.GetJobResponse.job:type_name -> freelane.v1.Job
+	2,  // 19: freelane.v1.FleetService.Watch:input_type -> freelane.v1.WatchRequest
+	10, // 20: freelane.v1.FleetService.ListJobs:input_type -> freelane.v1.ListJobsRequest
+	12, // 21: freelane.v1.FleetService.GetJob:input_type -> freelane.v1.GetJobRequest
+	3,  // 22: freelane.v1.FleetService.Watch:output_type -> freelane.v1.WatchResponse
+	11, // 23: freelane.v1.FleetService.ListJobs:output_type -> freelane.v1.ListJobsResponse
+	13, // 24: freelane.v1.FleetService.GetJob:output_type -> freelane.v1.GetJobResponse
+	22, // [22:25] is the sub-list for method output_type
+	19, // [19:22] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_freelane_v1_fleet_proto_init() }
@@ -831,8 +1290,8 @@ func file_freelane_v1_fleet_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_freelane_v1_fleet_proto_rawDesc), len(file_freelane_v1_fleet_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   8,
+			NumEnums:      2,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

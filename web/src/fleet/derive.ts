@@ -2,7 +2,7 @@
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import type { Fleet, Job } from "../gen/freelane/v1/fleet_pb";
+import { type Agent, type Fleet, type Job, Runner_State } from "../gen/freelane/v1/fleet_pb";
 
 export type Tone = "ok" | "attn" | "run";
 
@@ -81,12 +81,34 @@ export function githubRunUrl(job: Job): string | undefined {
   return `https://github.com/${job.repository}/actions/runs/${job.runId}`;
 }
 
-export function busy(fleet: Fleet): number {
-  return fleet.runners.filter((r) => r.busy).length;
+const inPool = (pool?: string) => (item: { pool: string }) =>
+  pool === undefined || item.pool === pool;
+
+// busy counts runners running a job, in one pool or all of them.
+export function busy(fleet: Fleet, pool?: string): number {
+  return fleet.runners.filter((r) => r.state === Runner_State.BUSY && inPool(pool)(r)).length;
 }
 
-export function isFull(fleet: Fleet): boolean {
-  return busy(fleet) >= (fleet.pool?.maxRunners ?? 0);
+// capacity is how many runners may run at once.
+export function capacity(fleet: Fleet, pool?: string): number {
+  return fleet.pools
+    .filter((p) => inPool(pool)({ pool: p.name }))
+    .reduce((n, p) => n + p.maxRunners, 0);
+}
+
+export function waiting(fleet: Fleet, pool?: string): number {
+  return fleet.pools
+    .filter((p) => inPool(pool)({ pool: p.name }))
+    .reduce((n, p) => n + p.waiting, 0);
+}
+
+export function isFull(fleet: Fleet, pool: string): boolean {
+  return busy(fleet, pool) >= capacity(fleet, pool);
+}
+
+// runnersOn counts the runners an agent holds a slot for.
+export function runnersOn(fleet: Fleet, agent: Agent): number {
+  return fleet.runners.filter((r) => r.agentId === agent.id).length;
 }
 
 function longestWait(fleet: Fleet, now: number): number | undefined {
@@ -99,9 +121,10 @@ function longestWait(fleet: Fleet, now: number): number | undefined {
 export function nowVerdict(fleet: Fleet, now: number): Verdict {
   const n = fleet.problems.length;
   const wait = longestWait(fleet, now);
+  const queued = waiting(fleet);
   const sub = [
-    `${busy(fleet)} of ${fleet.pool?.maxRunners ?? 0} runners busy`,
-    fleet.waiting > 0 ? `${fleet.waiting} waiting` : "",
+    `${busy(fleet)} of ${capacity(fleet)} runners busy`,
+    queued > 0 ? `${queued} waiting` : "",
     wait !== undefined ? `longest wait ${duration(wait)}` : "",
   ]
     .filter(Boolean)
@@ -113,13 +136,18 @@ export function nowVerdict(fleet: Fleet, now: number): Verdict {
 }
 
 export function machinesVerdict(fleet: Fleet): Verdict {
-  const max = fleet.pool?.maxRunners ?? 0;
+  const online = fleet.agents.filter((a) => a.online).length;
+  const sub = [
+    count(fleet.pools.length, "pool"),
+    `${online} of ${count(fleet.agents.length, "agent")} online`,
+  ].join(" · ");
+  if (fleet.agents.length === 0) {
+    return { tone: "attn", title: "no agents", tail: ". enroll one to run jobs.", sub };
+  }
+  const max = capacity(fleet);
   const b = busy(fleet);
-  const full = fleet.waiting > 0 && b >= max;
-  const tail = full ? ". pool is full." : b === 0 ? ". idle." : `. room for ${max - b} more.`;
-  const sub = [fleet.pool?.name, fleet.pool?.backend, `${count(fleet.runners.length, "runner")} up`]
-    .filter(Boolean)
-    .join(" · ");
+  const full = fleet.pools.some((p) => p.waiting > 0 && isFull(fleet, p.name));
+  const tail = full ? ". a pool is full." : b === 0 ? ". idle." : `. room for ${max - b} more.`;
   return { tone: full ? "attn" : "ok", title: `${b} of ${max} busy`, tail, sub };
 }
 
@@ -127,15 +155,17 @@ export function jobVerdict(job: Job, fleet: Fleet, now: number): Verdict {
   const [, wait, run] = phases(job, now);
   const pickedUp = job.runner && wait ? `${job.runner} picked it up in ${duration(wait.ms)}.` : "";
   switch (jobState(job)) {
-    case "waiting":
+    case "waiting": {
+      const full = isFull(fleet, job.pool);
       return {
-        tone: isFull(fleet) ? "attn" : "run",
+        tone: full ? "attn" : "run",
         title: "waiting",
         tail: ` for a runner · ${duration(wait?.ms ?? 0)}`,
-        sub: isFull(fleet)
+        sub: full
           ? "the pool is full. it starts when a runner frees up."
           : "a runner is starting for it.",
       };
+    }
     case "running":
       return {
         tone: "run",

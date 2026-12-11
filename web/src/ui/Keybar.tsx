@@ -3,7 +3,7 @@ import { Kbd } from "./atoms";
 import { keyName } from "./keys";
 
 // Keybar is the status line: the keys that work on this page, and on the
-// right a fact about the daemon.
+// right the control plane's clock.
 export function Keybar({
   mode,
   attn,

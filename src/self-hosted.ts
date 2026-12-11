@@ -1,6 +1,6 @@
 import type { FreelaneConfig, JobConfig, ProviderConfig, RouteContext, RunnerOption } from "./types";
 
-type FetchLike = (url: string, init?: { headers?: Record<string, string> }) => Promise<{
+type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{
   ok: boolean;
   status: number;
   statusText: string;
@@ -64,6 +64,8 @@ export function consumeSelfHostedSlot(provider: ProviderConfig): void {
 
 export interface CapacityOptions {
   repo: string;
+  /** Mints the workflow's GitHub OIDC token for an audience. Freelane pools need it. */
+  idToken?: (audience: string) => Promise<string>;
   /** Token that can read Actions jobs in the repository (github.token works). */
   token?: string;
   /** Token that can list self-hosted runners (GitHub App or PAT). Enables live runner state. */
@@ -85,8 +87,8 @@ interface Job {
 
 /**
  * Sets free_slots on each self-hosted provider.
+ * Freelane pools (freelane_url): the control plane's count, read with the workflow's OIDC token.
  * With runnersToken: idle online runners carrying the labels, minus this repository's queued jobs for them.
- * Autoscaled pools start runners on demand, so they get max_concurrency minus busy runners instead of idle ones.
  * Without: max_concurrency minus this repository's queued and running jobs for the labels.
  */
 export async function applySelfHostedCapacity(config: FreelaneConfig, options: CapacityOptions): Promise<FreelaneConfig> {
@@ -96,14 +98,22 @@ export async function applySelfHostedCapacity(config: FreelaneConfig, options: C
   const apiUrl = (options.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
   const [owner] = options.repo.split("/");
-  const activeJobs = await listActiveJobs(apiUrl, options.repo, headers(options.token), fetchImpl);
+  let activeJobs: Job[] | undefined;
 
   const providers = { ...config.providers };
   for (const [id, provider] of entries) {
-    const labels = selfHostedLabels(provider);
-    const matching = activeJobs.filter((job) => hasLabels(job.labels ?? [], labels));
-    const queued = matching.filter((job) => job.status === "queued").length;
+    if (provider.freelane_url) {
+      providers[id] = { ...provider, free_slots: await freelaneCapacity(provider, options, fetchImpl) };
+      continue;
+    }
+    if (!options.runnersToken && provider.require_runner_state) {
+      providers[id] = closed(provider);
+      continue;
+    }
 
+    const labels = selfHostedLabels(provider);
+    activeJobs ??= await listActiveJobs(apiUrl, options.repo, headers(options.token), fetchImpl);
+    const matching = activeJobs.filter((job) => hasLabels(job.labels ?? [], labels));
     let free: number;
     if (options.runnersToken) {
       const path = provider.scope === "org" ? `orgs/${provider.owner ?? owner}` : `repos/${options.repo}`;
@@ -111,17 +121,45 @@ export async function applySelfHostedCapacity(config: FreelaneConfig, options: C
       const online = runners.filter((runner) =>
         runner.status === "online" && hasLabels((runner.labels ?? []).map((label) => label.name ?? ""), labels)
       );
-      const busy = online.filter((runner) => runner.busy).length;
-      free = (provider.autoscaled ? (provider.max_concurrency ?? 1) - busy : online.length - busy) - queued;
-    } else if (provider.require_runner_state) {
-      providers[id] = closed(provider);
-      continue;
+      const queued = matching.filter((job) => job.status === "queued").length;
+      free = online.filter((runner) => !runner.busy).length - queued;
     } else {
       free = (provider.max_concurrency ?? 1) - matching.length;
     }
     providers[id] = { ...provider, free_slots: free };
   }
   return { ...config, providers };
+}
+
+/** The pool's name on the control plane: its scale set, which is also its only runs-on label. */
+export function freelanePool(provider: ProviderConfig): string | undefined {
+  if (provider.pool) return provider.pool;
+  const labels = selfHostedLabels(provider);
+  return labels.length === 1 ? labels[0] : undefined;
+}
+
+/** Asks a Freelane control plane how many jobs the pool can take now. */
+async function freelaneCapacity(provider: ProviderConfig, options: CapacityOptions, fetchImpl: FetchLike): Promise<number> {
+  const pool = freelanePool(provider);
+  if (!pool) throw new Error("a Freelane pool needs pool, or a single label naming it");
+  if (!options.idToken) throw new Error("reading a Freelane pool's capacity needs the workflow permission id-token: write");
+  // The control plane only accepts tokens minted for its own address.
+  const origin = new URL(provider.freelane_url ?? "").origin;
+  const token = await options.idToken(origin);
+  const response = await fetchImpl(`${origin}/freelane.v1.CapacityService/GetCapacity`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
+    body: JSON.stringify({ pool })
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    const message = isRecord(body) && typeof body.message === "string" ? body.message : response.statusText;
+    throw new Error(`Freelane at ${origin} refused pool ${pool}: ${response.status} ${message}`);
+  }
+  // Protobuf JSON leaves out zero.
+  const free = isRecord(body) ? body.freeSlots ?? 0 : 0;
+  if (typeof free !== "number") throw new Error(`Freelane at ${origin} sent a malformed capacity`);
+  return free;
 }
 
 /** Marks every self-hosted provider that needs live runner state as full. */

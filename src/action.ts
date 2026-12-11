@@ -73,15 +73,27 @@ async function configWithLiveCapacity(config: FreelaneConfig): Promise<FreelaneC
   const token = core.getInput("token");
   const runnersToken = core.getInput("runners_token");
   const repo = core.getInput("repository") || process.env.GITHUB_REPOSITORY;
-  if (!repo || (!token && !runnersToken)) {
+  // Freelane pools need no GitHub token: the control plane counts their slots.
+  const needsGitHub = Object.values(config.providers).some((provider) => isSelfHosted(provider) && !provider.freelane_url);
+  if (!repo || (needsGitHub && !token && !runnersToken)) {
     core.warning("Self-hosted capacity unknown without a token; using configured max_concurrency.");
     return withoutRunnerState(config);
   }
 
   try {
-    const next = await applySelfHostedCapacity(config, { repo, token: token || runnersToken, runnersToken: runnersToken || undefined });
+    const next = await applySelfHostedCapacity(config, {
+      repo,
+      token: token || runnersToken,
+      runnersToken: runnersToken || undefined,
+      idToken: (audience) =>
+        core.getIDToken(audience).catch((error: unknown) => {
+          throw new Error(`a Freelane pool needs the workflow permission id-token: write (${error instanceof Error ? error.message : String(error)})`);
+        })
+    });
     for (const [id, provider] of Object.entries(next.providers)) {
-      if (isSelfHosted(provider)) core.info(`Self-hosted ${id}: ${provider.free_slots} free slot(s) (${runnersToken ? "live runners" : "max_concurrency"}).`);
+      if (!isSelfHosted(provider)) continue;
+      const source = provider.freelane_url ? "Freelane" : runnersToken ? "live runners" : "max_concurrency";
+      core.info(`Self-hosted ${id}: ${provider.free_slots} free slot(s) (${source}).`);
     }
     return next;
   } catch (error) {

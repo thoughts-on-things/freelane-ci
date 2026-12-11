@@ -160,13 +160,19 @@
           "minimum": 1
         },
         "max_concurrency": {
-          "description": "Self-hosted: slots assumed without live runner state, and an autoscaled pool's runner limit.",
+          "description": "Self-hosted: slots assumed without live runner state.",
           "type": "integer",
           "minimum": 0
         },
-        "autoscaled": {
-          "description": "Self-hosted: runners start on demand (freelaned), so free slots are max_concurrency minus busy runners. Default false.",
-          "type": "boolean"
+        "freelane_url": {
+          "description": "Self-hosted: a Freelane deployment's public URL. Its control plane counts the pool's free slots; the workflow needs permission id-token: write.",
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "pool": {
+          "description": "Self-hosted: the Freelane pool's name. Defaults to the provider's single label.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
         },
         "max_queue": {
           "description": "Self-hosted: jobs allowed to wait for a busy runner before falling through.",

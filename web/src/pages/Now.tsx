@@ -8,7 +8,7 @@ import type { Key } from "../ui/keys";
 import { Page } from "../ui/Page";
 import { Panel } from "../ui/Panel";
 import { ProblemRow } from "../ui/ProblemRow";
-import { clock, JobRow, PoolTrack, peak } from "./rows";
+import { clock, JobRow, PoolRow, poolsMeta } from "./rows";
 
 const recentShown = 5;
 
@@ -24,16 +24,22 @@ function remedy(problem: Problem) {
     : { hotkey: "m", label: "see machines", to: "/machines" as const, params: undefined };
 }
 
-// Now answers: does anything need me, and is the pool keeping up?
+// Now answers: does anything need me, and are the pools keeping up?
 export function NowPage() {
   const { fleet, now, openPalette } = useLive();
   const [recentOpen, setRecentOpen] = useState(false);
   const live = fleet.jobs.filter(isLive);
   const recent = fleet.jobs.filter((j) => !isLive(j)).slice(0, recentShown);
 
+  // One key per remedy; the first problem with it is the one the key acts on.
+  const remedies = new Map(
+    fleet.problems
+      .map((p) => remedy(p))
+      .reverse()
+      .map((r) => [r.hotkey, r] as const),
+  );
   const keys: Key[] = [
-    ...fleet.problems.map((p) => {
-      const r = remedy(p);
+    ...[...remedies.values()].map((r) => {
       return {
         keys: [r.hotkey],
         label: r.label,
@@ -63,7 +69,7 @@ export function NowPage() {
             const r = remedy(problem);
             return (
               <ProblemRow
-                key={problem.kind}
+                key={`${problem.kind}-${problem.pool}-${problem.agentId}-${problem.jobId}`}
                 title={problem.title}
                 since={`since ${clock(ms(problem.since))}`}
                 action={
@@ -90,8 +96,10 @@ export function NowPage() {
         </Panel>
       )}
 
-      <Panel title="load" meta={peak(fleet)}>
-        <PoolTrack fleet={fleet} />
+      <Panel title="pools" meta={poolsMeta(fleet)}>
+        {fleet.pools.map((pool) => (
+          <PoolRow key={pool.name} fleet={fleet} pool={pool} />
+        ))}
         {recent.length > 0 && (
           <button
             type="button"

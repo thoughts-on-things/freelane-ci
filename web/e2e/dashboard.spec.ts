@@ -1,28 +1,62 @@
 import { expect, test } from "@playwright/test";
-import { busyFleet, serveFleet } from "./fleet";
+import { busyFleet, refuseSignIn, serveFleet, serveUnary } from "./fleet";
 
 test("now leads with what needs a person and its one action", async ({ page }) => {
   await serveFleet(page, busyFleet());
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 needs you.");
   const needs = page.getByRole("region", { name: "needs you" });
-  await expect(needs).toContainText("pool is full");
+  await expect(needs).toContainText("linux is full");
+  await expect(page.getByRole("region", { name: "pools" })).toContainText("arm64");
   await expect(page.getByRole("region", { name: "in progress" })).toContainText("my-org/web · e2e");
 
   await page.keyboard.press("m");
   await expect(page).toHaveURL(/\/machines$/);
 });
 
-test("machines shows each runner and the configuration that sets the pool", async ({ page }) => {
+test("machines shows pools, agents and runners", async ({ page }) => {
   await serveFleet(page, busyFleet());
   await page.goto("/machines");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 of 2 busy. pool is full.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 of 4 busy. a pool is full.");
+  const agents = page.getByRole("region", { name: "agents" });
+  await expect(agents).toContainText("homelab");
+  await expect(agents).toContainText("offline since");
   await expect(page.getByRole("region", { name: "runners", exact: true })).toContainText(
-    "freelane-pool-a1b2c3d4",
+    "linux-a1b2c3d4",
   );
-  const config = page.getByRole("region", { name: "configuration" });
-  await expect(config).toContainText("FREELANE_MAX_RUNNERS");
-  await expect(config).toContainText("FREELANE_RUNNER_NETWORK");
+});
+
+test("enrolling an agent shows its token once", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await serveUnary(page, "AgentsService/CreateEnrollmentToken", {
+    token: "flenroll_abc",
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  await page.goto("/machines");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.keyboard.press("e");
+  const dialog = page.getByRole("dialog", { name: "enroll an agent" });
+  await dialog.getByLabel("name").fill("Bad Name");
+  await dialog.getByRole("button", { name: "create token" }).click();
+  await expect(dialog).toContainText("lowercase letters");
+  await dialog.getByLabel("name").fill("rack-2");
+  await dialog.getByRole("button", { name: "create token" }).click();
+  await expect(dialog).toContainText("FREELANE_ENROLLMENT_TOKEN=flenroll_abc");
+});
+
+test("revoking an agent asks first", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  let revoked = "";
+  await page.route("**/freelane.v1.AgentsService/RevokeAgent", (route) => {
+    revoked = route.request().postData() ?? "";
+    return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/machines");
+  await page.getByRole("button", { name: "revoke pi" }).click();
+  const dialog = page.getByRole("dialog", { name: "revoke pi" });
+  await dialog.getByRole("button", { name: "revoke", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(JSON.parse(revoked)).toEqual({ id: "a2" });
 });
 
 test("a job splits its time and links to its run on github", async ({ page }) => {
@@ -63,8 +97,38 @@ test("the command palette finds a job by name", async ({ page }) => {
   await expect(page).toHaveURL(/\/jobs\/11$/);
 });
 
-test("says so when freelaned is unreachable", async ({ page }) => {
+test("says so when the control plane is unreachable", async ({ page }) => {
   await page.route("**/freelane.v1.FleetService/Watch", (route) => route.abort());
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("can't reach freelaned.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "can't reach the control plane.",
+  );
+});
+
+test("asks a signed-out viewer to sign in", async ({ page }) => {
+  await refuseSignIn(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("sign in to see the fleet.");
+  await expect(page.getByRole("link", { name: "sign in" })).toHaveAttribute("href", "/auth/login");
+});
+
+test("a job that left the live fleet loads from history", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await serveUnary(page, "FleetService/GetJob", {
+    job: {
+      id: "3",
+      pool: "linux",
+      repository: "my-org/api",
+      workflow: "ci.yml",
+      name: "old",
+      runId: "6000",
+      queuedAt: "2026-12-01T09:00:00Z",
+      assignedAt: "2026-12-01T09:00:02Z",
+      startedAt: "2026-12-01T09:00:05Z",
+      finishedAt: "2026-12-01T09:01:05Z",
+      result: "succeeded",
+    },
+  });
+  await page.goto("/jobs/3");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("passed in 1m 00s");
 });

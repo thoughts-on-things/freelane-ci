@@ -137,36 +137,58 @@ describe("applySelfHostedCapacity", () => {
     expect(seen.some((url) => url.includes("/orgs/acme/actions/runners"))).toBe(true);
   });
 
-  it("subtracts busy runners and queued jobs from max_concurrency for autoscaled pools", async () => {
-    const runners = {
-      runners: [
-        { status: "online", busy: true, labels: labels.map((name) => ({ name })) },
-        { status: "online", busy: false, labels: labels.map((name) => ({ name })) },
-        { status: "online", busy: true, labels: [{ name: "other-pool" }] }
-      ]
-    };
+  describe("Freelane pools", () => {
+    const freelane = { labels: ["linux"], freelane_url: "https://ci.example.com/" };
 
-    const next = await applySelfHostedCapacity(config({ scope: "org", autoscaled: true, max_concurrency: 4 }), {
-      repo: "acme/app",
-      token: "t",
-      runnersToken: "r",
-      fetchImpl: fetchFor(runners)
+    function controlPlane(status: number, body: unknown, seen: Array<{ url: string; init?: unknown }> = []) {
+      return async (url: string, init?: unknown) => {
+        seen.push({ url, init });
+        return { ok: status < 300, status, statusText: "", json: async () => body };
+      };
+    }
+
+    it("reads free slots from the control plane with an OIDC token for its address", async () => {
+      const seen: Array<{ url: string; init?: unknown }> = [];
+      const audiences: string[] = [];
+      const next = await applySelfHostedCapacity(config(freelane), {
+        repo: "acme/app",
+        idToken: async (audience) => {
+          audiences.push(audience);
+          return "oidc";
+        },
+        fetchImpl: controlPlane(200, { freeSlots: 3 }, seen)
+      });
+
+      expect(next.providers.homelab.free_slots).toBe(3);
+      expect(audiences).toEqual(["https://ci.example.com"]);
+      expect(seen).toEqual([{
+        url: "https://ci.example.com/freelane.v1.CapacityService/GetCapacity",
+        init: {
+          method: "POST",
+          headers: { Authorization: "Bearer oidc", "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
+          body: JSON.stringify({ pool: "linux" })
+        }
+      }]);
     });
 
-    // 4 runners at most, 1 busy, 1 of this repository's jobs already queued for the pool.
-    expect(next.providers.homelab.free_slots).toBe(2);
-  });
-
-  it("routes to an idle autoscaled pool with no runners online", async () => {
-    const next = await applySelfHostedCapacity(config({ autoscaled: true, max_concurrency: 2 }), {
-      repo: "acme/app",
-      token: "t",
-      runnersToken: "r",
-      fetchImpl: fetchFor({ runners: [] })
+    it("reads a full pool as zero", async () => {
+      const next = await applySelfHostedCapacity(config({ ...freelane, pool: "linux" }), {
+        repo: "acme/app",
+        idToken: async () => "oidc",
+        fetchImpl: controlPlane(200, {})
+      });
+      expect(next.providers.homelab.free_slots).toBe(0);
+      expect(resolveFreelane(next, "test", privateRepo).provider).toBe("blacksmith");
     });
 
-    expect(next.providers.homelab.free_slots).toBe(1);
-    expect(resolveFreelane(next, "test", privateRepo).provider).toBe("homelab");
+    it.each([
+      ["without an OIDC token", {}, controlPlane(200, {}), "id-token: write"],
+      ["when the control plane refuses", { idToken: async () => "oidc" }, controlPlane(404, { code: "not_found", message: "no pool \"linux\" serves acme/app" }), "no pool"],
+      ["without a pool name", { idToken: async () => "oidc" }, controlPlane(200, {}), "needs pool"]
+    ])("fails %s", async (name, options, fetchImpl, message) => {
+      const provider = name === "without a pool name" ? { ...freelane, labels: ["self-hosted", "linux"] } : freelane;
+      await expect(applySelfHostedCapacity(config(provider), { repo: "acme/app", fetchImpl, ...options })).rejects.toThrow(message);
+    });
   });
 
   it("closes pools that require live runner state when there is no runners token", async () => {
@@ -200,6 +222,7 @@ describe("self_hosted schema", () => {
     const base = { version: 1, jobs: { test: { os: "linux" } } };
     expect(validate({ ...base, providers: { homelab: { kind: "self_hosted" } } })).toBe(false);
     expect(validate({ ...base, providers: { homelab: { kind: "self_hosted", labels, max_queue: 1 } } })).toBe(true);
-    expect(validate({ ...base, providers: { homelab: { kind: "self_hosted", labels, autoscaled: true } } })).toBe(true);
+    expect(validate({ ...base, providers: { homelab: { kind: "self_hosted", labels: ["linux"], freelane_url: "https://ci.example.com" } } })).toBe(true);
+    expect(validate({ ...base, providers: { homelab: { kind: "self_hosted", labels: ["linux"], freelane_url: "http://ci.example.com" } } })).toBe(false);
   });
 });

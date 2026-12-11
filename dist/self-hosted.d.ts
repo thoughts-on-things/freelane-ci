@@ -1,6 +1,8 @@
 import type { FreelaneConfig, JobConfig, ProviderConfig, RouteContext, RunnerOption } from "./types";
 type FetchLike = (url: string, init?: {
+    method?: string;
     headers?: Record<string, string>;
+    body?: string;
 }) => Promise<{
     ok: boolean;
     status: number;
@@ -18,6 +20,8 @@ export declare function selfHostedRunner(providerId: string, provider: ProviderC
 export declare function consumeSelfHostedSlot(provider: ProviderConfig): void;
 export interface CapacityOptions {
     repo: string;
+    /** Mints the workflow's GitHub OIDC token for an audience. Freelane pools need it. */
+    idToken?: (audience: string) => Promise<string>;
     /** Token that can read Actions jobs in the repository (github.token works). */
     token?: string;
     /** Token that can list self-hosted runners (GitHub App or PAT). Enables live runner state. */
@@ -27,11 +31,13 @@ export interface CapacityOptions {
 }
 /**
  * Sets free_slots on each self-hosted provider.
+ * Freelane pools (freelane_url): the control plane's count, read with the workflow's OIDC token.
  * With runnersToken: idle online runners carrying the labels, minus this repository's queued jobs for them.
- * Autoscaled pools start runners on demand, so they get max_concurrency minus busy runners instead of idle ones.
  * Without: max_concurrency minus this repository's queued and running jobs for the labels.
  */
 export declare function applySelfHostedCapacity(config: FreelaneConfig, options: CapacityOptions): Promise<FreelaneConfig>;
+/** The pool's name on the control plane: its scale set, which is also its only runs-on label. */
+export declare function freelanePool(provider: ProviderConfig): string | undefined;
 /** Marks every self-hosted provider that needs live runner state as full. */
 export declare function withoutRunnerState(config: FreelaneConfig): FreelaneConfig;
 /** Reads repository visibility and fork status from the workflow event payload. */
