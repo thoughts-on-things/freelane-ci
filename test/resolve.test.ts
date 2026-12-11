@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FreelaneConfig } from "../src/types";
+import type { FreelaneConfig, JobConfig } from "../src/types";
 import { resolveFreelane } from "../src/resolve";
 
 const baseConfig: FreelaneConfig = {
@@ -140,6 +140,60 @@ describe("resolveFreelane", () => {
     expect(resolveFreelane(config, "large").quotaBurn).toBe(0.05);
     expect(resolveFreelane(config, "windows").quotaBurn).toBe(0.16);
     expect(resolveFreelane(config, "macos").quotaBurn).toBe(1.6);
+  });
+
+  it.each<[string, JobConfig, string]>([
+    ["blacksmith", { os: "macos", os_version: "27" }, "blacksmith-6vcpu-macos-27"],
+    ["blacksmith", { os: "macos", os_version: "26", min_vcpu: 12 }, "blacksmith-12vcpu-macos-26"],
+    ["blacksmith", { os: "linux", arch: "arm64", os_version: "22.04" }, "blacksmith-2vcpu-ubuntu-2204-arm"],
+    ["github", { os: "macos", os_version: "27" }, "xcode-27"],
+    ["github", { os: "macos", os_version: "15" }, "macos-15"],
+    ["github", { os: "macos", arch: "x64", os_version: "15" }, "macos-15-intel"],
+    ["github", { os: "windows", os_version: "2022" }, "windows-2022"],
+    ["ubicloud", { os: "linux", arch: "arm64", os_version: "22.04" }, "ubicloud-standard-2-arm-ubuntu-2204"],
+    ["warpbuild", { os: "macos", os_version: "26" }, "warp-macos-26-arm64-6x"],
+    ["warpbuild", { os: "windows", os_version: "2025" }, "warp-windows-2025-x64-4x"],
+    ["namespace", { os: "macos", os_version: "26" }, "nscloud-macos-tahoe-arm64-6x14"],
+    ["namespace", { os: "linux", os_version: "26.04" }, "nscloud-ubuntu-26.04-amd64-2x4"]
+  ])("picks the %s image for %j", (provider, job, runner) => {
+    const config: FreelaneConfig = { ...baseConfig, jobs: { test: { ...job, providers: [provider] } } };
+
+    expect(resolveFreelane(config, "test").runner).toBe(runner);
+  });
+
+  it("skips providers without the job's OS version", () => {
+    const config: FreelaneConfig = {
+      ...baseConfig,
+      jobs: { ios: { os: "macos", os_version: "27", providers: ["warpbuild", "namespace", "blacksmith"] } }
+    };
+
+    expect(resolveFreelane(config, "ios").runner).toBe("blacksmith-6vcpu-macos-27");
+    expect(() => resolveFreelane({ ...config, jobs: { ios: { os: "macos", os_version: "14", providers: ["blacksmith"] } } }, "ios"))
+      .toThrow("no enabled provider can satisfy job: ios");
+  });
+
+  it("guards macOS 27 jobs with the paid policy", () => {
+    const config: FreelaneConfig = {
+      version: 1,
+      defaults: { paid: "forbid" },
+      providers: { blacksmith: { enabled: true, free_minutes_per_month: 3000, used_minutes: 2900 } },
+      jobs: { ios: { os: "macos", os_version: "27", estimate_minutes: 10, providers: ["blacksmith"] } }
+    };
+
+    expect(() => resolveFreelane(config, "ios")).toThrow("free quota unavailable for job: ios");
+  });
+
+  it("runs macOS jobs on Apple silicon unless arch says otherwise", () => {
+    const jobs: FreelaneConfig["jobs"] = {
+      blacksmith: { os: "macos", providers: ["blacksmith"] },
+      namespace: { os: "macos", providers: ["namespace"] },
+      intel: { os: "macos", arch: "x64", providers: ["blacksmith", "github"] }
+    };
+    const config: FreelaneConfig = { ...baseConfig, jobs };
+
+    expect(resolveFreelane(config, "blacksmith").runner).toBe("blacksmith-6vcpu-macos-latest");
+    expect(resolveFreelane(config, "namespace").runner).toBe("nscloud-macos-sequoia-arm64-6x14");
+    expect(resolveFreelane(config, "intel").runner).toBe("macos-26-intel");
   });
 
   it("honors job-level runner overrides", () => {

@@ -49,6 +49,7 @@ function validateProvider(path: string, id: string, provider: ProviderConfig): v
   if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
     throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
   }
+  validateOsVersion(path, `providers.${id}`, provider.os_version);
   if (provider.freelane_url !== undefined && !isHttpsUrl(provider.freelane_url)) {
     throw new Error(`${path}: providers.${id}.freelane_url must be an https:// URL`);
   }
@@ -72,6 +73,14 @@ function validateJob(path: string, id: string, job: JobConfig): void {
   }
   if (job.arch && !["x64", "arm64"].includes(job.arch)) {
     throw new Error(`${path}: jobs.${id}.arch must be x64 or arm64`);
+  }
+  validateOsVersion(path, `jobs.${id}`, job.os_version);
+}
+
+// YAML reads an unquoted 24.10 as the number 24.1, so versions must be strings.
+function validateOsVersion(path: string, key: string, value: unknown): void {
+  if (value !== undefined && !(typeof value === "string" && /^\d+(\.\d+)?$/.test(value))) {
+    throw new Error(`${path}: ${key}.os_version must be a quoted version like "27" or "24.04"`);
   }
 }
 

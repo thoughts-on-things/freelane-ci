@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { archFor } from "./platform";
 import { roundQuota } from "./quota";
 import type { JobConfig } from "./types";
 
@@ -91,6 +92,8 @@ interface WorkflowJobsResponse {
 
 const DEFAULT_DAYS = 30;
 const DEFAULT_LIMIT = 50;
+// GitHub names its macOS 27 image after Xcode (xcode-27).
+const MACOS_LABEL = /macos|xcode-/;
 
 export async function collectGitHubUsage(options: GitHubUsageOptions): Promise<GitHubUsageState> {
   const repository = normalizeRepo(options.repo);
@@ -255,21 +258,21 @@ function normalizeJobName(value: string): string {
 }
 
 function platformForJob(job: JobConfig): string {
-  return `${job.os}:${job.arch ?? "x64"}`;
+  return `${job.os}:${archFor(job.os, job.arch)}`;
 }
 
 function platformForLabels(labels: string[]): string | undefined {
   const value = labels.join(" ").toLowerCase();
-  const os = /windows/.test(value) ? "windows" : /macos/.test(value) ? "macos" : /ubuntu|linux/.test(value) ? "linux" : undefined;
+  const os = /windows/.test(value) ? "windows" : MACOS_LABEL.test(value) ? "macos" : /ubuntu|linux/.test(value) ? "linux" : undefined;
   if (!os) return undefined;
-  const arch = /(?:arm64|ubuntu-(?:2204|2404|24\.04)-arm|ubuntu-\d+-arm)/.test(value) || os === "macos" ? "arm64" : "x64";
+  const arch = /(?:arm64|ubuntu-(?:2204|2404|24\.04)-arm|ubuntu-\d+-arm)/.test(value) || (os === "macos" && !/intel/.test(value)) ? "arm64" : "x64";
   return `${os}:${arch}`;
 }
 
 function quotaMinutes(job: GitHubUsageJob): number {
   if (job.provider === "github") {
     const labels = job.labels.join(" ").toLowerCase();
-    const multiplier = labels.includes("windows") ? 2 : labels.includes("macos") ? 10 : 1;
+    const multiplier = labels.includes("windows") ? 2 : MACOS_LABEL.test(labels) ? 10 : 1;
     return roundQuota(job.durationMinutes * multiplier);
   }
   if (job.provider !== "blacksmith") return job.durationMinutes;
@@ -363,5 +366,5 @@ function normalizeRepo(repo: string): string {
 }
 
 function isGitHubHostedLabel(label: string): boolean {
-  return /^(ubuntu|windows|macos)-/.test(label.toLowerCase());
+  return /^(ubuntu|windows|macos|xcode)-/.test(label.toLowerCase());
 }

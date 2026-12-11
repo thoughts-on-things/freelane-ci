@@ -70,6 +70,18 @@ describe("self_hosted routing", () => {
     expect(resolveFreelane(base, "big", privateRepo).reason).toContain("pool has 2 vCPU");
   });
 
+  it("routes a pinned OS version only to a pool that serves it", () => {
+    const base = config({ free_slots: 1, os: "macos", os_version: "27" });
+    base.jobs.ios = { os: "macos", os_version: "27", providers: ["homelab", "github"] };
+    base.jobs.old = { os: "macos", os_version: "26", providers: ["homelab", "github"] };
+    const unpinned = config({ free_slots: 1, os: "macos", arch: "arm64" });
+    unpinned.jobs.ios = base.jobs.ios;
+
+    expect(resolveFreelane(base, "ios", privateRepo).provider).toBe("homelab");
+    expect(resolveFreelane(base, "old", privateRepo).reason).toContain("homelab skipped: pool doesn't serve macos 26");
+    expect(resolveFreelane(unpinned, "ios", privateRepo).reason).toContain("homelab skipped: pool doesn't serve macos 27");
+  });
+
   it("uses one slot per planned job", () => {
     const plan = planFreelane(config({ free_slots: 1 }), ["test", "deploy"], privateRepo);
 

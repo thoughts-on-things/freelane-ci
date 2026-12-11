@@ -65,6 +65,35 @@ describe("setupGitHubActions", () => {
     expect(resolveFreelane(config, "test").provider).toBe("github");
   });
 
+  it("keeps the OS version a runner label pins", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "freelane-setup-"));
+    const workflow = join(cwd, "ci.yml");
+    writeFileSync(workflow, [
+      "jobs:",
+      "  ios:",
+      "    runs-on: blacksmith-6vcpu-macos-27",
+      "  xcode:",
+      "    runs-on: xcode-27",
+      "  lts:",
+      "    runs-on: ubuntu-22.04",
+      "  mac:",
+      "    runs-on: macos-latest",
+      "  legacy:",
+      "    runs-on: macos-13",
+      ""
+    ].join("\n"));
+
+    const result = setupGitHubActions({ cwd, providers: ["blacksmith", "github"], workflows: [workflow] });
+    const config = loadConfig(join(cwd, ".freelane.yml"));
+
+    expect(config.jobs.ios).toEqual({ os: "macos", arch: "arm64", os_version: "27", min_vcpu: 6, providers: ["blacksmith", "github"] });
+    expect(config.jobs.xcode).toMatchObject({ os: "macos", arch: "arm64", os_version: "27" });
+    expect(config.jobs.lts).toMatchObject({ os: "linux", arch: "x64", os_version: "22.04" });
+    expect(config.jobs.mac.os_version).toBeUndefined();
+    expect(result.skipped).toEqual([expect.objectContaining({ workflowJob: "legacy", reason: "unsupported runner: macos-13" })]);
+    expect(resolveFreelane(config, "ios").runner).toBe("blacksmith-6vcpu-macos-27");
+  });
+
   it("namespaces duplicate workflow job ids", () => {
     const cwd = mkdtempSync(join(tmpdir(), "freelane-setup-"));
     const first = join(cwd, "ci.yml");

@@ -73,7 +73,7 @@ providers:
 ```
 
 Self-hosted providers use `kind: self_hosted` plus `labels`, and optionally
-`os`, `arch`, `vcpu`, `scope`, `owner`, `max_concurrency`, `max_queue`,
+`os`, `arch`, `os_version`, `vcpu`, `scope`, `owner`, `max_concurrency`, `max_queue`,
 `require_runner_state`, `allow_public`, and `freelane_url` and `pool` for a
 Freelane pool. See [Providers](providers.md#self-hosted).
 
@@ -85,7 +85,11 @@ Required:
 
 Optional:
 
-- `arch`: `x64` or `arm64`
+- `arch`: `x64` or `arm64`; defaults to `arm64` on macOS and `x64` elsewhere
+- `os_version`: the OS image the job needs, as a quoted string such as `"27"`
+  (macOS), `"24.04"` (Ubuntu) or `"2025"` (Windows). Freelane skips providers
+  that don't offer it. Unset uses each provider's latest image. See
+  [OS versions](providers.md#os-versions).
 - `min_vcpu`
 - `estimate_minutes`: optional manual override; normally learned from Actions history
 - `providers`

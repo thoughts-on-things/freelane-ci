@@ -91,6 +91,10 @@
         }
       ]
     },
+    "os_version": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
     "provider": {
       "type": "object",
       "additionalProperties": false,
@@ -154,6 +158,10 @@
         },
         "arch": {
           "enum": ["x64", "arm64"]
+        },
+        "os_version": {
+          "description": "Self-hosted: OS version the pool runs. Jobs that set os_version route only to a pool with the same one.",
+          "$ref": "#/$defs/os_version"
         },
         "vcpu": {
           "type": "number",
@@ -220,7 +228,12 @@
           "enum": ["linux", "windows", "macos"]
         },
         "arch": {
+          "description": "Defaults to arm64 on macOS and x64 elsewhere.",
           "enum": ["x64", "arm64"]
+        },
+        "os_version": {
+          "description": "OS image version the job needs, such as \"27\" (macOS), \"24.04\" (Ubuntu) or \"2025\" (Windows). Providers without it are skipped; unset uses each provider's latest image.",
+          "$ref": "#/$defs/os_version"
         },
         "min_vcpu": {
           "type": "number",
