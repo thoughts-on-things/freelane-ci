@@ -235,6 +235,9 @@ func TestReportsFailedStarts(t *testing.T) {
 	f := newFixture(t, &fakeControl{commands: make(chan *freelanev1.ConnectResponse, 4)})
 	f.engine.failStart = errors.New("no such image")
 	f.run(t, credential)
+	// A failed start is reported only once. Let the connection's initial
+	// report finish first so it can't consume the failure before the next one.
+	waitFor(t, "the initial report", func() bool { return f.control.lastReport() != nil })
 	f.control.commands <- startCmd("linux-1")
 
 	waitFor(t, "a report naming the failed start", func() bool {
