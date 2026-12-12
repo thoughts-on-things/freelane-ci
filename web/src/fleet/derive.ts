@@ -64,7 +64,7 @@ export const isLive = (job: Job) => !job.finishedAt;
 export const jobTitle = (job: Job) => `${job.repository} · ${job.name}`;
 
 // waitStart is when a job began waiting on Freelane rather than on GitHub.
-const waitStart = (job: Job) => ms(job.assignedAt) ?? ms(job.queuedAt);
+export const waitStart = (job: Job) => ms(job.assignedAt) ?? ms(job.queuedAt);
 
 export interface Phase {
   label: string;
@@ -74,7 +74,7 @@ export interface Phase {
 // phases splits a job's time so a slow machine and a slow job look different.
 export function phases(job: Job, now: number): Phase[] {
   const marks: [string, number | undefined][] = [
-    ["Queued on GitHub", ms(job.queuedAt)],
+    [job.assignedAt ? "Queued on GitHub" : "Queued", ms(job.queuedAt)],
     ["Waiting for a machine", ms(job.assignedAt)],
     ["Running", ms(job.startedAt)],
   ];
@@ -127,7 +127,9 @@ export function isFull(fleet: Fleet, pool: string): boolean {
 
 // machinesFor lists the online machines that run a label's jobs.
 export function machinesFor(fleet: Fleet, pool: string): Agent[] {
-  return fleet.agents.filter((a) => a.online && a.pools.includes(pool));
+  const label = fleet.pools.find((p) => p.name === pool);
+  if (!label) return [];
+  return fleet.agents.filter((a) => a.online && a.arch === label.arch && a.pools.includes(pool));
 }
 
 export const totalSlots = (fleet: Fleet) =>
@@ -135,7 +137,7 @@ export const totalSlots = (fleet: Fleet) =>
 
 export const agentName = (fleet: Fleet, id: string) => fleet.agents.find((a) => a.id === id)?.name;
 
-export type SlotKind = "busy" | "starting" | "ready" | "free";
+export type SlotKind = "busy" | "starting" | "ready" | "removing" | "free";
 
 export interface Slot {
   kind: SlotKind;
@@ -143,27 +145,49 @@ export interface Slot {
   job?: Job;
 }
 
-const slotOrder: Record<SlotKind, number> = { busy: 0, starting: 1, ready: 2, free: 3 };
+const slotOrder: Record<SlotKind, number> = {
+  busy: 0,
+  starting: 1,
+  ready: 2,
+  removing: 3,
+  free: 4,
+};
 
 // slots draws a machine's capacity: each runner holds a slot, and the rest are free.
 export function slots(fleet: Fleet, agent: Agent): Slot[] {
+  return machineSlots(
+    agent,
+    fleet.runners.filter((r) => r.agentId === agent.id),
+    new Map(fleet.jobs.map((j) => [j.id, j])),
+  );
+}
+
+// Index each snapshot once instead of scanning every job and runner per machine.
+export function inventory(fleet: Fleet) {
   const jobs = new Map(fleet.jobs.map((j) => [j.id, j]));
-  const held: Slot[] = fleet.runners
-    .filter((r) => r.agentId === agent.id && r.state !== Runner_State.REMOVING)
-    .map((runner) => {
-      if (runner.state === Runner_State.BUSY) {
-        return { kind: "busy", runner, job: jobs.get(runner.jobId) };
-      }
-      return { kind: runner.state === Runner_State.IDLE ? "ready" : "starting", runner };
-    });
+  const runners = new Map<string, Runner[]>();
+  for (const runner of fleet.runners) {
+    const group = runners.get(runner.agentId);
+    if (group) group.push(runner);
+    else runners.set(runner.agentId, [runner]);
+  }
+  return fleet.agents.map((agent) => ({
+    agent,
+    bays: machineSlots(agent, runners.get(agent.id) ?? [], jobs),
+  }));
+}
+
+function machineSlots(agent: Agent, runners: Runner[], jobs: Map<bigint, Job>): Slot[] {
+  const held = runners.map((runner): Slot => {
+    if (runner.state === Runner_State.REMOVING) return { kind: "removing", runner };
+    if (runner.state === Runner_State.BUSY) {
+      return { kind: "busy", runner, job: jobs.get(runner.jobId) };
+    }
+    return { kind: runner.state === Runner_State.IDLE ? "ready" : "starting", runner };
+  });
   held.sort((a, b) => slotOrder[a.kind] - slotOrder[b.kind]);
   const free = Math.max(0, agent.slots - held.length);
   return [...held, ...Array.from({ length: free }, (): Slot => ({ kind: "free" }))];
-}
-
-function longestWait(fleet: Fleet, now: number): number | undefined {
-  const waits = waitingJobs(fleet).map((j) => now - (waitStart(j) ?? now));
-  return waits.length ? Math.max(...waits) : undefined;
 }
 
 function slotsSummary(fleet: Fleet): string {
@@ -174,9 +198,12 @@ function slotsSummary(fleet: Fleet): string {
 
 export function nowVerdict(fleet: Fleet, now: number): Verdict {
   const waiting = waitingJobs(fleet);
-  const wait = longestWait(fleet, now);
   const problems = fleet.problems.length;
-  if (problems > 0 && waiting.length > 0 && wait !== undefined) {
+  if (problems > 0 && waiting.length > 0) {
+    const wait = waiting.reduce(
+      (longest, job) => Math.max(longest, now - (waitStart(job) ?? now)),
+      0,
+    );
     return {
       tone: "attn",
       label: "Needs attention",
@@ -202,6 +229,14 @@ export function nowVerdict(fleet: Fleet, now: number): Verdict {
       label: "All clear",
       title: `${count(running, "job")} running`,
       sub: `${slotsSummary(fleet)} ${waiting.length ? `${waiting.length} starting.` : "Nothing waiting."}`,
+    };
+  }
+  if (waiting.length) {
+    return {
+      tone: "run",
+      label: "Queued",
+      title: `${count(waiting.length, "job")} waiting`,
+      sub: slotsSummary(fleet),
     };
   }
   return { tone: "ok", label: "All clear", title: "All quiet", sub: slotsSummary(fleet) };
@@ -231,9 +266,11 @@ export function machinesVerdict(fleet: Fleet): Verdict {
 }
 
 export function jobVerdict(job: Job, fleet: Fleet, now: number): Verdict {
-  const [, wait, run] = phases(job, now);
-  const waited = duration(wait?.ms ?? 0);
-  const ran = duration(run?.ms ?? 0);
+  const end = ms(job.finishedAt) ?? now;
+  const start = ms(job.startedAt) ?? end;
+  const waited = duration(start - (waitStart(job) ?? start));
+  const ran = duration(end - start);
+  const queue = job.queuedAt ? `Queued for ${waited} before starting.` : "Queue time unavailable.";
   const machine = agentName(fleet, job.agentId) ?? job.runner;
   const where = machine ? ` on ${machine}` : "";
   switch (jobState(job)) {
@@ -266,21 +303,24 @@ export function jobVerdict(job: Job, fleet: Fleet, now: number): Verdict {
         tone: "run",
         label: "Running",
         title: `Running${where} for ${ran}`,
-        sub: `It waited ${waited} for a machine.`,
+        sub: job.assignedAt ? `It waited ${waited} for a machine.` : queue,
       };
     case "passed":
       return {
         tone: "ok",
         label: "Passed",
         title: `Passed in ${ran}`,
-        sub: `It waited ${waited} for a machine, then ran${where}.`,
+        sub: job.assignedAt ? `It waited ${waited} for a machine, then ran${where}.` : queue,
       };
     case "failed":
       return {
         tone: "attn",
         label: "Failed",
         title: `Failed after ${ran}`,
-        sub: `It got a machine in ${waited}, so the cause is in the job. Its log is on GitHub.`,
+        sub:
+          job.assignedAt && job.startedAt
+            ? `It got a machine in ${waited}, so the cause is in the job. Its log is on GitHub.`
+            : "Check the job log on GitHub.",
       };
     case "canceled":
       return {
@@ -333,10 +373,9 @@ export interface SetupStep {
 }
 
 // setup is the first-run checklist, while no job has reached the control plane yet.
-export function setup(fleet: Fleet): SetupStep[] {
+export function setup(fleet: Fleet, agent?: Agent): SetupStep[] {
   const listening = fleet.pools.length > 0 && fleet.pools.every((p) => p.listening);
   const names = fleet.pools.map((p) => p.name).join(", ");
-  const online = fleet.agents.filter((a) => a.online);
   return [
     {
       kind: "control-plane",
@@ -362,11 +401,11 @@ export function setup(fleet: Fleet): SetupStep[] {
     },
     {
       kind: "machine",
-      title: online.length ? `${online[0]?.name} is connected` : "Add a machine to run jobs",
-      detail: online.length
+      title: agent ? `${agent.name} is connected` : "Add a machine to run jobs",
+      detail: agent
         ? "It runs each job in a fresh container."
         : "Any Linux computer with Docker. It runs the small Freelane agent, which only dials out.",
-      done: online.length > 0,
+      done: !!agent,
     },
     {
       kind: "workflow",
@@ -515,6 +554,10 @@ export function busyByHour(jobs: Job[], agent: Agent, now: number, hours = 24): 
     const used = runs.reduce((n, b) => n + overlap(b.start ?? 0, b.end, from, from + hour), 0);
     return { from, share: agent.slots ? Math.min(1, used / (agent.slots * hour)) : 0 };
   });
+}
+
+export function poolResources(pool: Pool) {
+  return { cpu: Number(pool.nanoCpus) / 1e9, memory: Number(pool.memoryBytes) / 2 ** 30 };
 }
 
 export const poolArch = (pools: Pool[], names: string[]) => [

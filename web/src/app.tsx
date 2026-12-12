@@ -2,49 +2,69 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   useNavigate,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import {
+  type ReactNode,
+  Suspense,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { signInPath } from "./api";
 import { clock, jobState, jobTitle, ms, remedy, waitingJobs } from "./fleet/derive";
 import { useFleet } from "./fleet/store";
 import type { Problem } from "./gen/freelane/v1/fleet_pb";
-import { LiveContext } from "./live";
-import { AccessPage } from "./pages/Access";
-import { JobPage } from "./pages/Job";
-import { MachinesPage } from "./pages/Machines";
+import { ClockContext, LiveContext } from "./live";
 import { NowPage } from "./pages/Now";
 import { useSession } from "./session";
-import { Button } from "./ui/atoms";
-import { type Command, CommandPalette, Shortcuts } from "./ui/CommandPalette";
+import { Button, buttonClass } from "./ui/atoms";
+import type { Command } from "./ui/CommandPalette";
 import { type Key, moveFocus, useKeys } from "./ui/keys";
 import { Page } from "./ui/Page";
 import { TopBar } from "./ui/TopBar";
-import { AddMachine } from "./views/AddMachine";
+import { Hardware } from "./views/Chassis";
 
-function useTick(): number {
+const AddMachine = lazyRouteComponent(() => import("./views/AddMachine"), "AddMachine");
+const CommandPalette = lazyRouteComponent(() => import("./ui/CommandPalette"), "CommandPalette");
+const Shortcuts = lazyRouteComponent(() => import("./ui/CommandPalette"), "Shortcuts");
+type Dialog = { kind: "palette" | "shortcuts" } | { kind: "add"; pool?: string };
+
+function Clock({ skew, children }: { skew: number; children: ReactNode }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return now;
+  return <ClockContext.Provider value={now + skew}>{children}</ClockContext.Provider>;
 }
 
 function Root() {
   const { fleet, status, skew, reason } = useFleet();
-  const session = useSession(status === "live");
+  const viewer = useSession(status === "live");
+  const session = fleet ? viewer : undefined;
   const admin = session?.admin ?? false;
-  const now = useTick() + skew;
   const navigate = useNavigate();
-  const [palette, setPalette] = useState(false);
-  const [shortcuts, setShortcuts] = useState(false);
-  // Each opening mounts the sheet afresh; pool is the label it starts with.
-  const [adding, setAdding] = useState<{ n: number; pool?: string }>();
-  const addMachine = (pool?: string) => {
-    if (admin) setAdding((a) => ({ n: (a?.n ?? 0) + 1, pool }));
-  };
+  const [dialog, setDialog] = useState<Dialog>();
+  const openDialog = useCallback((next: Dialog) => {
+    startTransition(() => setDialog(next));
+  }, []);
+  const close = () => setDialog(undefined);
+  const search = () => fleet && openDialog({ kind: "palette" });
+  const addMachine = useCallback(
+    (pool?: string) => {
+      if (admin) openDialog({ kind: "add", pool });
+    },
+    [admin, openDialog],
+  );
+  const live = useMemo(
+    () => fleet && { fleet, session, skew, addMachine },
+    [fleet, session, skew, addMachine],
+  );
 
   const top = fleet?.problems[0];
   const fix = (problem: Problem) => {
@@ -62,13 +82,13 @@ function Root() {
       keys: "mod+k",
       label: "Search or run a command",
       group: "Anywhere",
-      run: () => setPalette(true),
+      run: search,
     },
     {
       keys: "?",
       label: "Show keyboard shortcuts",
       group: "Anywhere",
-      run: () => setShortcuts(true),
+      run: () => openDialog({ kind: "shortcuts" }),
     },
     { keys: "g n", label: "Go to Now", group: "Anywhere", run: () => navigate({ to: "/" }) },
     {
@@ -104,7 +124,6 @@ function Root() {
       : []),
   ];
   useKeys(keys);
-  const commands = fleet ? paletteCommands() : [];
   function paletteCommands(): Command[] {
     if (!fleet) return [];
     const fixes: Command[] = fleet.problems.map((p, i) => {
@@ -144,7 +163,7 @@ function Root() {
           group: "Go to",
           label: p.name,
           hint: `label · ${waitingJobs(fleet, p.name).length} waiting`,
-          run: () => navigate({ to: "/machines" }),
+          run: () => navigate({ to: "/machines", search: { label: p.name } }),
         }),
       ),
       ...fleet.agents.map(
@@ -153,7 +172,7 @@ function Root() {
           group: "Go to",
           label: a.name,
           hint: `machine · ${a.online ? "online" : "offline"}`,
-          run: () => navigate({ to: "/machines" }),
+          run: () => navigate({ to: "/machines", search: { machine: a.id } }),
         }),
       ),
     ];
@@ -182,63 +201,58 @@ function Root() {
 
   return (
     <div className="flex min-h-dvh flex-col">
+      <Hardware />
       <TopBar
         problems={fleet?.problems.length ?? 0}
         state={status}
         login={session?.login}
         signOutPath={session?.signOutPath}
         admin={admin}
-        onSearch={() => setPalette(true)}
+        onSearch={search}
       />
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-8 px-4 pt-10 pb-10 sm:px-8">
-        {status === "signed-out" ? (
-          <Page
-            verdict={{
-              tone: "attn",
-              label: "Signed out",
-              title: "Sign in to see your runners",
-              sub: reason ?? "",
-            }}
-            actions={
-              <a
-                className="inline-flex h-9 items-center rounded-[9px] bg-attn px-3.5 font-medium text-[13.5px] text-on-attn"
-                href={signInPath}
-              >
-                Sign in
-              </a>
-            }
-          />
-        ) : fleet ? (
-          <LiveContext.Provider
-            value={{ fleet, now, session, openPalette: () => setPalette(true), addMachine }}
-          >
-            <Outlet />
-            {adding && (
-              <AddMachine
-                key={adding.n}
-                pool={adding.pool}
-                open
-                onOpenChange={(open) => !open && setAdding(undefined)}
-              />
-            )}
-          </LiveContext.Provider>
-        ) : (
-          <Page
-            verdict={
-              status === "offline"
-                ? {
-                    tone: "attn",
-                    label: "Offline",
-                    title: "Can't reach the control plane",
-                    sub: "Retrying. Check that freelane-server is running.",
-                  }
-                : { tone: "run", label: "Connecting", title: "Connecting…", sub: "" }
-            }
-          />
-        )}
-      </main>
-      <CommandPalette open={palette} onOpenChange={setPalette} commands={commands} />
-      <Shortcuts open={shortcuts} onOpenChange={setShortcuts} keys={keys} />
+      <LiveContext.Provider value={live}>
+        <main className="shell flex flex-1 flex-col gap-6 py-7 sm:py-9">
+          {status === "signed-out" ? (
+            <Page
+              verdict={{
+                tone: "attn",
+                label: "Signed out",
+                title: "Sign in to see your runners",
+                sub: reason ?? "",
+              }}
+              actions={
+                <a className={buttonClass("primary")} href={signInPath}>
+                  Sign in
+                </a>
+              }
+            />
+          ) : live ? (
+            <Clock skew={skew}>
+              <Outlet />
+            </Clock>
+          ) : (
+            <Page
+              verdict={
+                status === "offline"
+                  ? {
+                      tone: "attn",
+                      label: "Offline",
+                      title: "Can't reach the control plane",
+                      sub: "Retrying. Check that freelane-server is running.",
+                    }
+                  : { tone: "run", label: "Connecting", title: "Connecting…", sub: "" }
+              }
+            />
+          )}
+        </main>
+        <Suspense fallback={null}>
+          {dialog?.kind === "palette" && fleet && (
+            <CommandPalette commands={paletteCommands()} onClose={close} />
+          )}
+          {dialog?.kind === "shortcuts" && <Shortcuts keys={keys} onClose={close} />}
+          {dialog?.kind === "add" && admin && <AddMachine pool={dialog.pool} onClose={close} />}
+        </Suspense>
+      </LiveContext.Provider>
     </div>
   );
 }
@@ -248,9 +262,25 @@ const root = createRootRoute({ component: Root });
 export const router = createRouter({
   routeTree: root.addChildren([
     createRoute({ getParentRoute: () => root, path: "/", component: NowPage }),
-    createRoute({ getParentRoute: () => root, path: "/machines", component: MachinesPage }),
-    createRoute({ getParentRoute: () => root, path: "/jobs/$jobId", component: JobPage }),
-    createRoute({ getParentRoute: () => root, path: "/access", component: AccessPage }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/machines",
+      component: lazyRouteComponent(() => import("./pages/Machines"), "MachinesPage"),
+      validateSearch: (search): { machine?: string; label?: string } => ({
+        machine: typeof search.machine === "string" ? search.machine : undefined,
+        label: typeof search.label === "string" ? search.label : undefined,
+      }),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/jobs/$jobId",
+      component: lazyRouteComponent(() => import("./pages/Job"), "JobPage"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/access",
+      component: lazyRouteComponent(() => import("./pages/Access"), "AccessPage"),
+    }),
   ]),
   defaultNotFoundComponent: () => (
     <Page

@@ -11,10 +11,32 @@ runner a slot starts for one job.
 
 | Screen | Question it answers |
 | --- | --- |
-| Now | Does anything need me? Each problem as a card with its fix, a flow map of jobs moving from queued to a label to a machine's slots to finished, and a timeline of every slot over the last 30 minutes, 6 hours or 24 hours, with waiting time hatched. Before the first job it shows the setup steps left instead. |
+| Now | Does anything need me? See problems and fixes, inspect the live fleet, follow jobs by label and check the slot timeline over 30 minutes, 6 hours or 24 hours. Before the first job, Now shows the remaining setup steps. |
 | Machines | Is there enough room? Each label with its limits, each machine with its slots and how busy it was. Admins add and remove machines here. |
 | Job | Did this job wait on Freelane or on itself? Its time split into queued on GitHub, waiting for a machine and running, with a link to its run on GitHub. |
 | Access (admins) | Who signed in, and who changed which machines run jobs? The audit log, and signing everyone out. |
+
+In **Rack**, pick a machine to see its slots. Each layer represents one slot.
+Lime means busy, mint means ready, and amber means the container is starting
+or being removed. Choose **Expand slots** to open a running job directly from
+its layer. The rack draws the first six slots per machine. The panel lists
+every slot on the selected online machine. **List** keeps the same selection
+in a compact view.
+
+Select the machine name in the panel or on a job to open its entry in
+**Machines**. Select a label to see the machines configured for it, including
+offline machines. Both filters are part of the URL, so you can share the
+view. Choose **Show all machines** to clear the filter. The bars beside each
+machine show the share of its slots in use each hour over the last day.
+
+Below the fleet, the timeline shows when jobs waited for a machine (hatched)
+and when they ran. Open any bar for the job's timing and GitHub link.
+When GitHub omits the assignment time, the job shows one combined queue
+duration. History reads cover up to 5,000 jobs plus the live fleet.
+
+During setup, pick a workflow label to preview its `runs-on` line and check
+for an online machine with the required architecture.
+**Add a machine** starts with that label selected.
 
 **Add machine** creates a single-use token and writes the whole `docker run`
 command for the new machine, with the labels and slots picked, then waits for
@@ -82,8 +104,12 @@ dashboard's own origin.
 
 The control plane records every sign-in, refused sign-in, sign-out, lost
 membership, enrollment token, enrollment and revocation, with who did it and
-from which address. Admins read it on Access or through `AuditService`. It is
-kept as long as jobs (`FREELANE_JOB_RETENTION_DAYS`), and each event is also
+from which address. Admins read it on Access or through `AuditService`.
+Search by actor, event, machine name or IP address. The filters, search
+and count of refusals today apply to loaded events. Choose **Load older**
+to include earlier events.
+
+The audit log is kept as long as jobs (`FREELANE_JOB_RETENTION_DAYS`), and each event is also
 logged as an `audit` line.
 
 ## The web service

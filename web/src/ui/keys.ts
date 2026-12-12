@@ -40,6 +40,7 @@ export function useKeys(keys: Key[]) {
     let prefix = "";
     let prefixAt = 0;
     const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return;
       if (event.defaultPrevented || (typing(event.target) && !event.metaKey && !event.ctrlKey)) {
         return;
       }

@@ -1,0 +1,48 @@
+.rack {
+  background: #161717;
+}
+
+.chassis {
+  width: 100%;
+  overflow: visible;
+  color: #414444;
+  a {
+    pointer-events: auto;
+    &:hover path,
+    &:focus-visible path {
+      stroke: var(--color-run);
+      stroke-width: 2;
+      fill: color-mix(in srgb, var(--color-run) 12%, transparent);
+    }
+  }
+  .layer {
+    transition: transform 260ms var(--ease-out-expo);
+  }
+  .busy {
+    color: var(--color-run);
+  }
+  .starting,
+  .removing {
+    color: var(--color-attn);
+  }
+  .ready {
+    color: var(--color-ok);
+  }
+  .offline {
+    color: #16191e;
+  }
+  .plinth {
+    transition: stroke 180ms;
+  }
+}
+.machine .chassis {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.machine:hover .plinth {
+  stroke: var(--color-dim);
+}
+.machine[data-active="true"] .plinth {
+  stroke: var(--color-run);
+}

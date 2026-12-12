@@ -1,105 +1,129 @@
-import { count, setup } from "../fleet/derive";
+import { useState } from "react";
+import { machinesFor, setup, slots } from "../fleet/derive";
 import { useLive } from "../live";
-import { Button } from "../ui/atoms";
-import { Page } from "../ui/Page";
+import { Button, inputClass } from "../ui/atoms";
+import { Page, Section } from "../ui/Page";
+import { Chassis } from "../views/Chassis";
 
 const guide = "https://github.com/thoughts-on-things/freelane-ci/blob/main/docs/getting-started.md";
 
-const words = [
-  ["Label", "What a workflow asks for in runs-on. Each one is a pool in pools.yaml."],
-  ["Machine", "A computer running the Freelane agent. It runs one or more labels."],
-  ["Slot", "Room for one job on a machine. Two slots, two jobs at once."],
-] as const;
-
-// Setup is Now until the first job arrives: what is left to do, ticking itself off.
 export function Setup() {
   const { fleet, session, addMachine } = useLive();
-  const steps = setup(fleet);
-  const done = steps.filter((s) => s.done).length;
+  const [picked, setPicked] = useState("");
+  const pool = fleet.pools.find((p) => p.name === picked) ?? fleet.pools[0];
+  const agent = pool && machinesFor(fleet, pool.name)[0];
+  const steps = setup(fleet, agent);
   const next = steps.findIndex((s) => !s.done);
-  const label = fleet.pools[0]?.name ?? "linux";
   return (
     <Page
       verdict={{
         tone: "run",
-        label: `Setup · ${done} of ${steps.length} done`,
+        label: `Setup · ${steps.filter((s) => s.done).length} of ${steps.length}`,
         title: "Let's run your first job",
-        sub: `Freelane runs your GitHub Actions jobs on your own machines. ${count(steps.length - done, "step")} left, and this page updates by itself as you go.`,
+        sub: "Connect a machine, then use its label in a GitHub Actions workflow.",
       }}
     >
-      <div className="flex flex-wrap items-start gap-10">
-        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">
-          <div aria-hidden className="h-1 overflow-hidden rounded-full bg-ink/7">
-            <div
-              className="h-full bg-ok transition-[width] duration-700"
-              style={{ width: `${(done / steps.length) * 100}%` }}
-            />
-          </div>
-          <ol aria-label="Setup" className="card px-6 py-1.5">
+      <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
+        <Section
+          title="Setup"
+          aside={
+            <a
+              className="text-[13px] text-dim hover:underline"
+              href={guide}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Getting started ↗
+            </a>
+          }
+        >
+          <ol aria-label="Setup" className="card divide-y divide-line">
             {steps.map((step, i) => (
               <li
-                key={step.title}
-                className={`flex gap-4 border-line border-b py-4 last:border-b-0 ${!step.done && i !== next ? "opacity-70" : ""}`}
+                key={step.kind}
+                className={`flex items-baseline gap-4 p-5 ${i === next ? "bg-ink/3" : ""}`}
               >
                 <span
                   aria-hidden
-                  className={`num grid size-6 shrink-0 place-items-center rounded-full text-[12px] ${step.done ? "bg-ok/14 text-ok" : i === next ? "border-[1.5px] border-attn text-attn" : "border-[1.5px] border-ink/25 text-dim"}`}
+                  className={`num shrink-0 text-[13px] ${step.done ? "text-ok" : i === next ? "text-run" : "text-faint"}`}
                 >
-                  {step.done ? "✓" : i + 1}
+                  {step.done ? "✓" : String(i + 1).padStart(2, "0")}
                 </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <div className={i === next ? "font-medium text-[16px]" : "font-medium"}>
+                <div className="min-w-0">
+                  <h3 className="font-medium">
                     {step.title}
                     <span className="sr-only">{step.done ? ", done" : ", to do"}</span>
-                  </div>
-                  <div className="text-[13.5px] text-dim">{step.detail}</div>
-                  {i === next && step.kind === "machine" && (
-                    <div className="mt-1 flex gap-2.5">
+                  </h3>
+                  <p className="mt-1 text-[13px] text-dim">{step.detail}</p>
+                  {step.kind === "machine" && i === next && (
+                    <div className="mt-3">
                       {session?.admin ? (
-                        <Button look="primary" onClick={() => addMachine()}>
+                        <Button look="primary" onClick={() => addMachine(pool?.name)}>
                           Add a machine
                         </Button>
                       ) : (
-                        <span className="text-[13px] text-dim">An admin adds machines.</span>
+                        <span className="text-dim">An admin can add a machine.</span>
                       )}
                     </div>
-                  )}
-                  {step.kind === "workflow" && (
-                    <pre className="num rounded-[10px] border border-ink/8 bg-ground px-4 py-3 text-[12.5px] text-ink/80 leading-[1.7]">
-                      {`jobs:\n  test:\n    runs-on: ${label}`}
-                    </pre>
                   )}
                 </div>
               </li>
             ))}
           </ol>
-        </div>
-        <aside className="flex flex-[1_1_280px] flex-col gap-4">
-          <section
-            aria-label="Three words you'll see"
-            className="card flex flex-col gap-3.5 px-6 py-5"
-          >
-            <h2 className="font-semibold text-[15px]">Three words you'll see</h2>
-            <dl className="flex flex-col gap-3 text-[13.5px]">
-              {words.map(([word, meaning]) => (
-                <div key={word}>
-                  <dt className="font-medium">{word}</dt>
-                  <dd className="mt-0.5 text-dim">{meaning}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-          <section
-            aria-label="Stuck"
-            className="card flex flex-col gap-2 px-6 py-5 text-[13px] text-dim"
-          >
-            <h2 className="font-medium text-ink">Stuck?</h2>
-            <p>The getting started guide covers the GitHub App, pools.yaml and running agents.</p>
-            <a className="text-run hover:underline" href={guide} target="_blank" rel="noreferrer">
-              Getting started ↗
-            </a>
-          </section>
-        </aside>
+        </Section>
+        <Section title="Workflow">
+          <div className="card divide-y divide-line">
+            <div className="flex items-center gap-4 px-5 py-4">
+              <div className="w-1/3 max-w-[140px] shrink-0">
+                <Chassis
+                  online
+                  expanded
+                  slots={agent ? slots(fleet, agent) : [{ kind: "busy" }, { kind: "free" }]}
+                />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-medium">{agent?.name ?? "Example machine"}</h3>
+                <p className="mt-1 text-[13px] text-dim">
+                  {agent
+                    ? "Connected and ready to receive jobs."
+                    : "Each layer is a job slot. Here one is busy and one is free."}
+                </p>
+              </div>
+            </div>
+            {pool ? (
+              <div className="flex flex-col gap-3 p-5">
+                <label className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                  Workflow label
+                  <select
+                    className={`${inputClass} num max-w-full`}
+                    value={pool.name}
+                    onChange={(e) => setPicked(e.target.value)}
+                  >
+                    {fleet.pools.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <pre className="num overflow-auto rounded-md border border-line bg-ground p-4 text-[12.5px] leading-6">
+                  <span className="text-faint">jobs:</span>
+                  {"\n  test:\n    runs-on: "}
+                  <span className="text-run">{pool.name}</span>
+                </pre>
+                <p className="text-[13px] text-dim">
+                  Set <code>runs-on</code> on an existing job to send it to a matching {pool.arch}{" "}
+                  machine.
+                </p>
+                {!agent && fleet.agents.some((a) => a.online) && (
+                  <p className="text-[13px] text-attn">No online machine serves this label.</p>
+                )}
+              </div>
+            ) : (
+              <p className="p-5 text-dim">Add a label in pools.yaml to preview your workflow.</p>
+            )}
+          </div>
+        </Section>
       </div>
     </Page>
   );

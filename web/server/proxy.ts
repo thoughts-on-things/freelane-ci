@@ -36,11 +36,12 @@ export const clientIPHeader = "freelane-client-ip";
 // The dashboard's services, sign-in, and the router's capacity reads go
 // through: this is the deployment's one public address, and the router's
 // OIDC tokens name it. Agents talk to the control plane directly.
-const proxied = [
+export const proxied = [
   "/freelane.v1.CapacityService/",
   "/freelane.v1.FleetService/",
   "/freelane.v1.AgentsService/",
   "/freelane.v1.SessionService/",
+  "/freelane.v1.AuditService/",
   "/auth/",
 ];
 

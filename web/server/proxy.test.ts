@@ -118,6 +118,14 @@ describe("proxy", () => {
     expect(seen.headers?.origin).toBe(web);
   });
 
+  it("forwards dashboard audit reads to the control plane", async () => {
+    const { web, seen } = await fixture();
+    const path = "/freelane.v1.AuditService/ListAuditEvents";
+    const resp = await fetch(web + path, { method: "POST", body: "{}" });
+    expect(resp.status).toBe(200);
+    expect(seen.url).toBe(path);
+  });
+
   it("passes sign-in with its query", async () => {
     const { web, seen } = await fixture();
     await fetch(`${web}/auth/callback?code=c&state=s`, { redirect: "manual" });
