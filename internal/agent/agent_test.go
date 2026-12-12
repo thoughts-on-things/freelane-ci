@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -17,7 +18,7 @@ import (
 
 	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
 	"github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1/freelanev1connect"
-	"github.com/thoughts-on-things/freelane-ci/internal/docker"
+	"github.com/thoughts-on-things/freelane-ci/internal/engine"
 )
 
 const credential = "flagent_secret"
@@ -98,13 +99,13 @@ func (f *fakeControl) lastReport() *freelanev1.ReportRequest {
 // fakeEngine keeps containers in memory.
 type fakeEngine struct {
 	mu         sync.Mutex
-	containers []docker.Container
-	started    []docker.Runner
+	containers []engine.Container
+	started    []engine.Runner
 	failStart  error
 	gate       chan struct{} // when set, Start waits for it to close
 }
 
-func (e *fakeEngine) Start(_ context.Context, r docker.Runner) error {
+func (e *fakeEngine) Start(_ context.Context, r engine.Runner) error {
 	if e.gate != nil {
 		<-e.gate
 	}
@@ -114,18 +115,18 @@ func (e *fakeEngine) Start(_ context.Context, r docker.Runner) error {
 		return e.failStart
 	}
 	e.started = append(e.started, r)
-	e.containers = append(e.containers, docker.Container{Name: r.Name, Pool: r.Pool, Addr: "172.20.0.9"})
+	e.containers = append(e.containers, engine.Container{Name: r.Name, Pool: r.Pool, Addr: "172.20.0.9"})
 	return nil
 }
 
 func (e *fakeEngine) Remove(_ context.Context, name string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.containers = slices.DeleteFunc(e.containers, func(c docker.Container) bool { return c.Name == name })
+	e.containers = slices.DeleteFunc(e.containers, func(c engine.Container) bool { return c.Name == name })
 	return nil
 }
 
-func (e *fakeEngine) List(context.Context) ([]docker.Container, error) {
+func (e *fakeEngine) List(context.Context) ([]engine.Container, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return slices.Clone(e.containers), nil
@@ -162,8 +163,11 @@ type fixture struct {
 	done    chan error
 	cancel  context.CancelFunc
 
+	away func(context.Context) freelanev1.Away
+	busy func(bool)
+
 	mu       sync.Mutex
-	observed []docker.Container
+	observed []engine.Container
 }
 
 func newFixture(t *testing.T, control *fakeControl) *fixture {
@@ -185,7 +189,9 @@ func (f *fixture) run(t *testing.T, cred string) {
 		Engine:     f.engine,
 		Offer:      &freelanev1.ConnectRequest{Arch: "amd64", Slots: 2, Pools: []string{"linux"}},
 		MaxBackoff: 10 * time.Millisecond,
-		Observe: func(c []docker.Container) {
+		Away:       f.away,
+		Busy:       f.busy,
+		Observe: func(c []engine.Container) {
 			f.mu.Lock()
 			f.observed = c
 			f.mu.Unlock()
@@ -220,7 +226,7 @@ func TestStartsRunnersAndReportsThem(t *testing.T) {
 		r := f.control.lastReport()
 		return r != nil && slices.Equal(r.Runners, []string{"linux-1"})
 	})
-	want := docker.Runner{Name: "linux-1", Pool: "linux", Image: "runner:1", JITConfig: "jit", NanoCPUs: 2e9, Memory: 4 << 30}
+	want := engine.Runner{Name: "linux-1", Pool: "linux", Image: "runner:1", JITConfig: "jit", NanoCPUs: 2e9, Memory: 4 << 30}
 	if f.engine.started[0] != want {
 		t.Fatalf("started %+v, want %+v", f.engine.started[0], want)
 	}
@@ -228,6 +234,34 @@ func TestStartsRunnersAndReportsThem(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.observed) != 1 || f.observed[0].Addr != "172.20.0.9" {
 		t.Fatalf("observed %+v, want the runner's address", f.observed)
+	}
+}
+
+func TestReportsAwayAndStaysAwakeWhileBusy(t *testing.T) {
+	f := newFixture(t, &fakeControl{commands: make(chan *freelanev1.ConnectResponse, 4)})
+	var mu sync.Mutex
+	var busy []bool
+	f.away = func(context.Context) freelanev1.Away { return freelanev1.Away_AWAY_ON_BATTERY }
+	f.busy = func(b bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(busy) == 0 || busy[len(busy)-1] != b {
+			busy = append(busy, b)
+		}
+	}
+	f.run(t, credential)
+	f.control.commands <- startCmd("linux-1")
+	waitFor(t, "a report naming the runner", func() bool {
+		r := f.control.lastReport()
+		return r != nil && len(r.Runners) == 1
+	})
+	if r := f.control.lastReport(); r.Away != freelanev1.Away_AWAY_ON_BATTERY {
+		t.Fatalf("away = %v", r.Away)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(busy) == 0 || !busy[len(busy)-1] {
+		t.Fatalf("busy went %v, want it to end busy", busy)
 	}
 }
 
@@ -267,7 +301,7 @@ func TestReportsStartsInFlight(t *testing.T) {
 func TestRemovesWhatTheControlPlaneSays(t *testing.T) {
 	control := &fakeControl{commands: make(chan *freelanev1.ConnectResponse, 4), remove: []string{"stray"}}
 	f := newFixture(t, control)
-	f.engine.containers = []docker.Container{{Name: "stray"}, {Name: "leaving"}, {Name: "kept"}}
+	f.engine.containers = []engine.Container{{Name: "stray"}, {Name: "leaving"}, {Name: "kept"}}
 	f.run(t, credential)
 	control.commands <- removeCmd("leaving")
 
@@ -340,7 +374,8 @@ func TestLoadOrEnroll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	// Windows has no Unix modes; the file sits in the user's own profile.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("identity file mode = %v, want 0600", info.Mode().Perm())
 	}
 	again, err := LoadOrEnroll(t.Context(), client, dir, "flenroll_ok")

@@ -48,6 +48,7 @@ function Root() {
   const viewer = useSession(status === "live");
   const session = fleet ? viewer : undefined;
   const admin = session?.admin ?? false;
+  const canAdd = admin || (session?.addWorkstations ?? false);
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog>();
   const openDialog = useCallback((next: Dialog) => {
@@ -57,9 +58,9 @@ function Root() {
   const search = () => fleet && openDialog({ kind: "palette" });
   const addMachine = useCallback(
     (pool?: string) => {
-      if (admin) openDialog({ kind: "add", pool });
+      if (canAdd) openDialog({ kind: "add", pool });
     },
-    [admin, openDialog],
+    [canAdd, openDialog],
   );
   const live = useMemo(
     () => fleet && { fleet, session, skew, addMachine },
@@ -119,7 +120,7 @@ function Root() {
           } as const,
         ]
       : []),
-    ...(admin
+    ...(canAdd
       ? [{ keys: "a", label: "Add a machine", group: "Actions", run: () => addMachine() } as const]
       : []),
   ];
@@ -176,7 +177,7 @@ function Root() {
         }),
       ),
     ];
-    const actions: Command[] = admin
+    const actions: Command[] = canAdd
       ? [
           {
             id: "add",
@@ -250,7 +251,7 @@ function Root() {
             <CommandPalette commands={paletteCommands()} onClose={close} />
           )}
           {dialog?.kind === "shortcuts" && <Shortcuts keys={keys} onClose={close} />}
-          {dialog?.kind === "add" && admin && <AddMachine pool={dialog.pool} onClose={close} />}
+          {dialog?.kind === "add" && canAdd && <AddMachine pool={dialog.pool} onClose={close} />}
         </Suspense>
       </LiveContext.Provider>
     </div>
@@ -275,6 +276,14 @@ export const router = createRouter({
       getParentRoute: () => root,
       path: "/jobs/$jobId",
       component: lazyRouteComponent(() => import("./pages/Job"), "JobPage"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/device",
+      component: lazyRouteComponent(() => import("./pages/Device"), "DevicePage"),
+      validateSearch: (search): { code?: string } => ({
+        code: typeof search.code === "string" ? search.code : undefined,
+      }),
     }),
     createRoute({
       getParentRoute: () => root,

@@ -35,6 +35,16 @@ const (
 const (
 	// AgentServiceEnrollProcedure is the fully-qualified name of the AgentService's Enroll RPC.
 	AgentServiceEnrollProcedure = "/freelane.v1.AgentService/Enroll"
+	// AgentServiceStartDeviceLoginProcedure is the fully-qualified name of the AgentService's
+	// StartDeviceLogin RPC.
+	AgentServiceStartDeviceLoginProcedure = "/freelane.v1.AgentService/StartDeviceLogin"
+	// AgentServiceFinishDeviceLoginProcedure is the fully-qualified name of the AgentService's
+	// FinishDeviceLogin RPC.
+	AgentServiceFinishDeviceLoginProcedure = "/freelane.v1.AgentService/FinishDeviceLogin"
+	// AgentServiceSetPauseProcedure is the fully-qualified name of the AgentService's SetPause RPC.
+	AgentServiceSetPauseProcedure = "/freelane.v1.AgentService/SetPause"
+	// AgentServiceGetSelfProcedure is the fully-qualified name of the AgentService's GetSelf RPC.
+	AgentServiceGetSelfProcedure = "/freelane.v1.AgentService/GetSelf"
 	// AgentServiceConnectProcedure is the fully-qualified name of the AgentService's Connect RPC.
 	AgentServiceConnectProcedure = "/freelane.v1.AgentService/Connect"
 	// AgentServiceReportProcedure is the fully-qualified name of the AgentService's Report RPC.
@@ -54,6 +64,17 @@ const (
 type AgentServiceClient interface {
 	// Enroll trades a single-use enrollment token for the agent's credential.
 	Enroll(context.Context, *connect.Request[v1.EnrollRequest]) (*connect.Response[v1.EnrollResponse], error)
+	// StartDeviceLogin begins enrolling a workstation: its owner approves the
+	// returned user code in the dashboard, which makes the machine theirs.
+	StartDeviceLogin(context.Context, *connect.Request[v1.StartDeviceLoginRequest]) (*connect.Response[v1.StartDeviceLoginResponse], error)
+	// FinishDeviceLogin trades an approved device code for the workstation's
+	// credential. It answers pending until the owner approves.
+	FinishDeviceLogin(context.Context, *connect.Request[v1.FinishDeviceLoginRequest]) (*connect.Response[v1.FinishDeviceLoginResponse], error)
+	// SetPause stops a workstation getting new jobs until a time; an unset
+	// time resumes it. Servers can't pause.
+	SetPause(context.Context, *connect.Request[v1.SetPauseRequest]) (*connect.Response[v1.SetPauseResponse], error)
+	// GetSelf describes the calling agent as the control plane sees it.
+	GetSelf(context.Context, *connect.Request[v1.GetSelfRequest]) (*connect.Response[v1.GetSelfResponse], error)
 	// Connect announces the agent and streams the commands it must carry out.
 	// The stream stays open; the agent reconnects whenever it ends.
 	Connect(context.Context, *connect.Request[v1.ConnectRequest]) (*connect.ServerStreamForClient[v1.ConnectResponse], error)
@@ -83,6 +104,30 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+AgentServiceEnrollProcedure,
 			connect.WithSchema(agentServiceMethods.ByName("Enroll")),
+			connect.WithClientOptions(opts...),
+		),
+		startDeviceLogin: connect.NewClient[v1.StartDeviceLoginRequest, v1.StartDeviceLoginResponse](
+			httpClient,
+			baseURL+AgentServiceStartDeviceLoginProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("StartDeviceLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		finishDeviceLogin: connect.NewClient[v1.FinishDeviceLoginRequest, v1.FinishDeviceLoginResponse](
+			httpClient,
+			baseURL+AgentServiceFinishDeviceLoginProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("FinishDeviceLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		setPause: connect.NewClient[v1.SetPauseRequest, v1.SetPauseResponse](
+			httpClient,
+			baseURL+AgentServiceSetPauseProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("SetPause")),
+			connect.WithClientOptions(opts...),
+		),
+		getSelf: connect.NewClient[v1.GetSelfRequest, v1.GetSelfResponse](
+			httpClient,
+			baseURL+AgentServiceGetSelfProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetSelf")),
 			connect.WithClientOptions(opts...),
 		),
 		connect: connect.NewClient[v1.ConnectRequest, v1.ConnectResponse](
@@ -120,17 +165,41 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 
 // agentServiceClient implements AgentServiceClient.
 type agentServiceClient struct {
-	enroll       *connect.Client[v1.EnrollRequest, v1.EnrollResponse]
-	connect      *connect.Client[v1.ConnectRequest, v1.ConnectResponse]
-	report       *connect.Client[v1.ReportRequest, v1.ReportResponse]
-	lookupCache  *connect.Client[v1.LookupCacheRequest, v1.LookupCacheResponse]
-	reserveCache *connect.Client[v1.ReserveCacheRequest, v1.ReserveCacheResponse]
-	commitCache  *connect.Client[v1.CommitCacheRequest, v1.CommitCacheResponse]
+	enroll            *connect.Client[v1.EnrollRequest, v1.EnrollResponse]
+	startDeviceLogin  *connect.Client[v1.StartDeviceLoginRequest, v1.StartDeviceLoginResponse]
+	finishDeviceLogin *connect.Client[v1.FinishDeviceLoginRequest, v1.FinishDeviceLoginResponse]
+	setPause          *connect.Client[v1.SetPauseRequest, v1.SetPauseResponse]
+	getSelf           *connect.Client[v1.GetSelfRequest, v1.GetSelfResponse]
+	connect           *connect.Client[v1.ConnectRequest, v1.ConnectResponse]
+	report            *connect.Client[v1.ReportRequest, v1.ReportResponse]
+	lookupCache       *connect.Client[v1.LookupCacheRequest, v1.LookupCacheResponse]
+	reserveCache      *connect.Client[v1.ReserveCacheRequest, v1.ReserveCacheResponse]
+	commitCache       *connect.Client[v1.CommitCacheRequest, v1.CommitCacheResponse]
 }
 
 // Enroll calls freelane.v1.AgentService.Enroll.
 func (c *agentServiceClient) Enroll(ctx context.Context, req *connect.Request[v1.EnrollRequest]) (*connect.Response[v1.EnrollResponse], error) {
 	return c.enroll.CallUnary(ctx, req)
+}
+
+// StartDeviceLogin calls freelane.v1.AgentService.StartDeviceLogin.
+func (c *agentServiceClient) StartDeviceLogin(ctx context.Context, req *connect.Request[v1.StartDeviceLoginRequest]) (*connect.Response[v1.StartDeviceLoginResponse], error) {
+	return c.startDeviceLogin.CallUnary(ctx, req)
+}
+
+// FinishDeviceLogin calls freelane.v1.AgentService.FinishDeviceLogin.
+func (c *agentServiceClient) FinishDeviceLogin(ctx context.Context, req *connect.Request[v1.FinishDeviceLoginRequest]) (*connect.Response[v1.FinishDeviceLoginResponse], error) {
+	return c.finishDeviceLogin.CallUnary(ctx, req)
+}
+
+// SetPause calls freelane.v1.AgentService.SetPause.
+func (c *agentServiceClient) SetPause(ctx context.Context, req *connect.Request[v1.SetPauseRequest]) (*connect.Response[v1.SetPauseResponse], error) {
+	return c.setPause.CallUnary(ctx, req)
+}
+
+// GetSelf calls freelane.v1.AgentService.GetSelf.
+func (c *agentServiceClient) GetSelf(ctx context.Context, req *connect.Request[v1.GetSelfRequest]) (*connect.Response[v1.GetSelfResponse], error) {
+	return c.getSelf.CallUnary(ctx, req)
 }
 
 // Connect calls freelane.v1.AgentService.Connect.
@@ -162,6 +231,17 @@ func (c *agentServiceClient) CommitCache(ctx context.Context, req *connect.Reque
 type AgentServiceHandler interface {
 	// Enroll trades a single-use enrollment token for the agent's credential.
 	Enroll(context.Context, *connect.Request[v1.EnrollRequest]) (*connect.Response[v1.EnrollResponse], error)
+	// StartDeviceLogin begins enrolling a workstation: its owner approves the
+	// returned user code in the dashboard, which makes the machine theirs.
+	StartDeviceLogin(context.Context, *connect.Request[v1.StartDeviceLoginRequest]) (*connect.Response[v1.StartDeviceLoginResponse], error)
+	// FinishDeviceLogin trades an approved device code for the workstation's
+	// credential. It answers pending until the owner approves.
+	FinishDeviceLogin(context.Context, *connect.Request[v1.FinishDeviceLoginRequest]) (*connect.Response[v1.FinishDeviceLoginResponse], error)
+	// SetPause stops a workstation getting new jobs until a time; an unset
+	// time resumes it. Servers can't pause.
+	SetPause(context.Context, *connect.Request[v1.SetPauseRequest]) (*connect.Response[v1.SetPauseResponse], error)
+	// GetSelf describes the calling agent as the control plane sees it.
+	GetSelf(context.Context, *connect.Request[v1.GetSelfRequest]) (*connect.Response[v1.GetSelfResponse], error)
 	// Connect announces the agent and streams the commands it must carry out.
 	// The stream stays open; the agent reconnects whenever it ends.
 	Connect(context.Context, *connect.Request[v1.ConnectRequest], *connect.ServerStream[v1.ConnectResponse]) error
@@ -187,6 +267,30 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		AgentServiceEnrollProcedure,
 		svc.Enroll,
 		connect.WithSchema(agentServiceMethods.ByName("Enroll")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceStartDeviceLoginHandler := connect.NewUnaryHandler(
+		AgentServiceStartDeviceLoginProcedure,
+		svc.StartDeviceLogin,
+		connect.WithSchema(agentServiceMethods.ByName("StartDeviceLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceFinishDeviceLoginHandler := connect.NewUnaryHandler(
+		AgentServiceFinishDeviceLoginProcedure,
+		svc.FinishDeviceLogin,
+		connect.WithSchema(agentServiceMethods.ByName("FinishDeviceLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceSetPauseHandler := connect.NewUnaryHandler(
+		AgentServiceSetPauseProcedure,
+		svc.SetPause,
+		connect.WithSchema(agentServiceMethods.ByName("SetPause")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetSelfHandler := connect.NewUnaryHandler(
+		AgentServiceGetSelfProcedure,
+		svc.GetSelf,
+		connect.WithSchema(agentServiceMethods.ByName("GetSelf")),
 		connect.WithHandlerOptions(opts...),
 	)
 	agentServiceConnectHandler := connect.NewServerStreamHandler(
@@ -223,6 +327,14 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		switch r.URL.Path {
 		case AgentServiceEnrollProcedure:
 			agentServiceEnrollHandler.ServeHTTP(w, r)
+		case AgentServiceStartDeviceLoginProcedure:
+			agentServiceStartDeviceLoginHandler.ServeHTTP(w, r)
+		case AgentServiceFinishDeviceLoginProcedure:
+			agentServiceFinishDeviceLoginHandler.ServeHTTP(w, r)
+		case AgentServiceSetPauseProcedure:
+			agentServiceSetPauseHandler.ServeHTTP(w, r)
+		case AgentServiceGetSelfProcedure:
+			agentServiceGetSelfHandler.ServeHTTP(w, r)
 		case AgentServiceConnectProcedure:
 			agentServiceConnectHandler.ServeHTTP(w, r)
 		case AgentServiceReportProcedure:
@@ -244,6 +356,22 @@ type UnimplementedAgentServiceHandler struct{}
 
 func (UnimplementedAgentServiceHandler) Enroll(context.Context, *connect.Request[v1.EnrollRequest]) (*connect.Response[v1.EnrollResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentService.Enroll is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) StartDeviceLogin(context.Context, *connect.Request[v1.StartDeviceLoginRequest]) (*connect.Response[v1.StartDeviceLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentService.StartDeviceLogin is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) FinishDeviceLogin(context.Context, *connect.Request[v1.FinishDeviceLoginRequest]) (*connect.Response[v1.FinishDeviceLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentService.FinishDeviceLogin is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) SetPause(context.Context, *connect.Request[v1.SetPauseRequest]) (*connect.Response[v1.SetPauseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentService.SetPause is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetSelf(context.Context, *connect.Request[v1.GetSelfRequest]) (*connect.Response[v1.GetSelfResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentService.GetSelf is not implemented"))
 }
 
 func (UnimplementedAgentServiceHandler) Connect(context.Context, *connect.Request[v1.ConnectRequest], *connect.ServerStream[v1.ConnectResponse]) error {

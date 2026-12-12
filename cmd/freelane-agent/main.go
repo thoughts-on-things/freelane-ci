@@ -1,6 +1,7 @@
-// Command freelane-agent runs a node's runners for the Freelane control plane.
-// It needs the node's Docker socket and an outbound connection to the control
-// plane, and nothing else: no GitHub credentials and no open ports.
+// Command freelane-agent runs runners for the Freelane control plane, on a
+// server or on someone's own computer as a workstation. It needs an outbound
+// connection to the control plane and nothing else: no GitHub credentials and
+// no open ports.
 package main
 
 import (
@@ -25,12 +26,75 @@ import (
 	"github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1/freelanev1connect"
 	"github.com/thoughts-on-things/freelane-ci/internal/cache"
 	"github.com/thoughts-on-things/freelane-ci/internal/docker"
+	"github.com/thoughts-on-things/freelane-ci/internal/engine"
 )
+
+const usage = `freelane-agent runs GitHub Actions jobs for a Freelane control plane.
+
+Make this computer a workstation that runs your own jobs:
+  up <url>                 connect it, set up what it can run, and start it in the background
+  status                   show whether it takes jobs now, and why not
+  pause [for]              take no new jobs, for a while (such as 2h) or until you resume
+  resume                   take jobs again
+  image import <vhdx>      Windows: run Windows jobs in VMs made from this Hyper-V disk
+  uninstall                stop it and disconnect this computer
+  run                      serve jobs in the foreground, as the background service does
+  version                  print the version
+
+On a server, run it with no command and FREELANE_* variables set.
+Docs: https://github.com/thoughts-on-things/freelane-ci/blob/main/docs/workstations.md
+`
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var err error
+	if len(os.Args) < 2 {
+		err = serveServer(ctx, logger)
+	} else {
+		err = command(ctx, os.Args[1], os.Args[2:], logger)
+	}
+	if errors.Is(err, errUsage) {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "freelane-agent:", err)
+		os.Exit(1)
+	}
+}
+
+var errUsage = errors.New("usage")
+
+func command(ctx context.Context, name string, args []string, logger *slog.Logger) error {
+	switch name {
+	case "up":
+		return up(ctx, args)
+	case "status":
+		return status(ctx, args)
+	case "pause":
+		return pause(ctx, args)
+	case "resume":
+		return resume(ctx, args)
+	case "image":
+		if len(args) == 0 || args[0] != "import" {
+			return errUsage
+		}
+		return importImage(ctx, args[1:])
+	case "uninstall":
+		return uninstall(args)
+	case "run":
+		return runCommand(ctx, args, logger)
+	case "version", "--version":
+		fmt.Println(version())
+		return nil
+	}
+	return errUsage
+}
+
+// serveServer runs a server's agent, configured by FREELANE_* variables.
+func serveServer(ctx context.Context, logger *slog.Logger) error {
 	vars := map[string]string{}
 	for _, kv := range os.Environ() {
 		if key, value, ok := strings.Cut(kv, "="); ok {
@@ -38,13 +102,10 @@ func main() {
 		}
 	}
 	cfg, err := load(vars)
-	if err == nil {
-		err = run(ctx, cfg, logger)
-	}
 	if err != nil {
-		logger.Error("freelane-agent stopped", "error", err)
-		os.Exit(1)
+		return err
 	}
+	return run(ctx, cfg, logger)
 }
 
 func run(ctx context.Context, cfg config, logger *slog.Logger) error {
@@ -59,14 +120,14 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	control := agent.NewClient(client, cfg.ServerURL, id.Credential)
 
 	env := slices.Clone(cfg.RunnerEnv)
-	var observe func([]docker.Container)
+	var observe func([]engine.Container)
 	if cfg.CacheURL != "" {
 		runners := cache.NewRunners()
 		if err := serveCache(ctx, cfg, control, runners, client, logger); err != nil {
 			return err
 		}
 		env = append(env, "ACTIONS_RESULTS_URL="+cfg.CacheURL)
-		observe = func(containers []docker.Container) {
+		observe = func(containers []engine.Container) {
 			byAddr := map[string]string{}
 			for _, c := range containers {
 				if c.Addr != "" {
@@ -77,7 +138,11 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		}
 	}
 
-	engine := docker.New(docker.UnixClient(cfg.DockerSocket), "http://docker", docker.Config{Agent: id.AgentID, Network: cfg.Network, Env: env})
+	dockerClient, err := docker.Client(cfg.DockerHost)
+	if err != nil {
+		return err
+	}
+	engine := docker.New(dockerClient, "http://docker", docker.Config{Agent: id.AgentID, Network: cfg.Network, Env: env})
 	a := agent.New(agent.Config{
 		Client: control,
 		Engine: engine,

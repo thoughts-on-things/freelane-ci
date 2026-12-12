@@ -5,7 +5,9 @@ package console
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -57,9 +59,8 @@ type poolView struct {
 
 func (s State) view(p store.Pool) poolView {
 	var v poolView
-	used := map[string]int{}
+	used := store.CountRunners(s.Runners)
 	for _, r := range s.Runners {
-		used[r.AgentID]++
 		if r.Pool != p.Name || r.State == store.RunnerRemoving {
 			continue
 		}
@@ -71,7 +72,7 @@ func (s State) view(p store.Pool) poolView {
 	for _, a := range s.Agents {
 		if a.Serves(p, s.Now) {
 			v.machines++
-			v.room += max(0, a.Slots-used[a.ID])
+			v.room += used.Room(a, p)
 		}
 	}
 	for _, j := range s.Jobs {
@@ -111,6 +112,12 @@ func (s State) Problems() []*freelanev1.Problem {
 		since := waitStart(oldest)
 		waits := jobs(len(v.waiting))
 		switch {
+		case p.Owner != "" && v.machines == 0:
+			problems = append(problems, &freelanev1.Problem{
+				Kind: freelanev1.Problem_KIND_NO_AGENT, Pool: p.Name, Since: ts(since),
+				Title:  fmt.Sprintf("%s's %s workstation is away", p.Owner, osName(p.OS)),
+				Detail: fmt.Sprintf("%s waiting until it's back: %s. Cancel and re-run to send them elsewhere.", waits, s.whyAway(p)),
+			})
 		case v.active >= p.MaxRunners:
 			problems = append(problems, &freelanev1.Problem{
 				Kind: freelanev1.Problem_KIND_AT_CAPACITY, Pool: p.Name, Since: ts(since),
@@ -138,7 +145,8 @@ func (s State) Problems() []*freelanev1.Problem {
 		}
 	}
 	for _, a := range s.Agents {
-		if a.Online(s.Now) {
+		// Workstations sleep and travel; that is no problem.
+		if a.Online(s.Now) || a.Owner != "" {
 			continue
 		}
 		title, detail := a.Name+" is offline", "It stopped reporting. Check that the machine is on and freelane-agent is running."
@@ -151,6 +159,43 @@ func (s State) Problems() []*freelanev1.Problem {
 		})
 	}
 	return problems
+}
+
+// osName is how people write an OS.
+func osName(os string) string {
+	switch os {
+	case "macos":
+		return "macOS"
+	case "windows":
+		return "Windows"
+	}
+	return "Linux"
+}
+
+// whyAway says why none of a workstation pool's machines take jobs.
+func (s State) whyAway(p store.Pool) string {
+	reasons := map[string]bool{}
+	for _, a := range s.Agents {
+		if a.Owner != p.Owner || !slices.Contains(a.Pools, p.Name) {
+			continue
+		}
+		switch {
+		case !a.Online(s.Now):
+			reasons["asleep or offline"] = true
+		case s.Now.Before(a.PausedUntil):
+			reasons["paused"] = true
+		case a.Away == store.AwayOnBattery:
+			reasons["on battery"] = true
+		case a.Away == store.AwayInUse:
+			reasons["in use"] = true
+		default:
+			reasons["busy with other jobs"] = true
+		}
+	}
+	if len(reasons) == 0 {
+		return "no machine offers it any more"
+	}
+	return strings.Join(slices.Sorted(maps.Keys(reasons)), ", ")
 }
 
 func jobs(n int) string {
@@ -173,12 +218,15 @@ func (s State) Fleet() *freelanev1.Fleet {
 			NanoCpus: p.NanoCPUs, MemoryBytes: p.MemoryBytes,
 			MinRunners: int32(p.MinRunners), MaxRunners: int32(p.MaxRunners),
 			Waiting: int32(len(s.view(p).waiting)), Listening: s.Listening["pool:"+p.Name],
+			Owner: p.Owner, Os: p.OS, OsVersion: p.OSVersion,
 		})
 	}
 	for _, a := range s.Agents {
 		f.Agents = append(f.Agents, &freelanev1.Agent{
 			Id: a.ID, Name: a.Name, Arch: a.Arch, Slots: int32(a.Slots), Pools: a.Pools, Version: a.Version,
 			Cache: a.Cache, Online: a.Online(s.Now), LastSeenAt: ts(a.LastSeenAt), CreatedAt: ts(a.CreatedAt),
+			Owner: a.Owner, PoolSlots: poolSlots(a.PoolSlots), Away: away[a.Away], PausedUntil: ts(a.PausedUntil),
+			Available: a.Available(s.Now),
 		})
 	}
 	for _, r := range s.Runners {
@@ -190,6 +238,22 @@ func (s State) Fleet() *freelanev1.Fleet {
 		f.Jobs = append(f.Jobs, Job(j))
 	}
 	return f
+}
+
+var away = map[string]freelanev1.Away{
+	store.AwayOnBattery: freelanev1.Away_AWAY_ON_BATTERY,
+	store.AwayInUse:     freelanev1.Away_AWAY_IN_USE,
+}
+
+func poolSlots(slots map[string]int) map[string]int32 {
+	if len(slots) == 0 {
+		return nil
+	}
+	out := make(map[string]int32, len(slots))
+	for pool, n := range slots {
+		out[pool] = int32(n)
+	}
+	return out
 }
 
 func runnerState(s store.RunnerState) freelanev1.Runner_State {

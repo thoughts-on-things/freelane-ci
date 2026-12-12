@@ -8,6 +8,8 @@ export interface SetupGitHubActionsOptions {
     providers?: string[];
     uses?: string;
     workflows: string[];
+    /** A Freelane URL: route each job to the actor's own computers once free minutes run out. */
+    workstations?: string;
 }
 export interface SetupGitHubActionsResult {
     config: string;

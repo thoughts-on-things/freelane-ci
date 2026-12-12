@@ -1,6 +1,7 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
+import { Away } from "../gen/freelane/v1/agent_pb";
 import {
   AgentSchema,
   type Fleet,
@@ -15,17 +16,21 @@ import {
 } from "../gen/freelane/v1/fleet_pb";
 import {
   agentCommand,
+  availability,
   busyByHour,
   duration,
   githubRunUrl,
+  installCommands,
   inventory,
   jobState,
   jobVerdict,
   lanes,
   machinesFor,
   machinesVerdict,
+  mayManage,
   mergeJobs,
   nowVerdict,
+  pauseUntil,
   phases,
   rangeStats,
   remedy,
@@ -357,4 +362,47 @@ it("times a job from the available timestamps when GitHub skips a phase", () => 
 
 it("reports waiting jobs even when there are no running jobs or problems", () => {
   expect(nowVerdict(fleet({ jobs: [job()] }), t0 + 5_000).title).toBe("1 job waiting");
+});
+
+describe("workstations", () => {
+  const mine = create(AgentSchema, { id: "w", name: "octobook", online: true, owner: "OctoCat" });
+
+  it("lets admins manage any machine and people their own workstations", () => {
+    const server = create(AgentSchema, { id: "s", name: "box", online: true });
+    expect(mayManage(mine, "octocat", false)).toBe(true);
+    expect(mayManage(mine, "hubot", false)).toBe(false);
+    expect(mayManage(server, "octocat", false)).toBe(false);
+    expect(mayManage(server, "hubot", true)).toBe(true);
+    expect(mayManage(mine, undefined, false)).toBe(false);
+  });
+
+  it.each([
+    ["takes jobs", {}, "ok", "Takes jobs"],
+    ["on battery", { away: Away.ON_BATTERY }, "attn", "On battery · takes jobs once plugged in"],
+    ["in use", { away: Away.IN_USE }, "attn", "In use · takes jobs once idle"],
+    [
+      "paused for a while",
+      { pausedUntil: timestampFromMs(pauseUntil(t0, 2)) },
+      "attn",
+      "Paused until",
+    ],
+    [
+      "paused until resumed",
+      { pausedUntil: timestampFromMs(pauseUntil(t0)) },
+      "attn",
+      "Paused until resumed",
+    ],
+    ["past a pause", { pausedUntil: timestampFromMs(t0 - 1000) }, "ok", "Takes jobs"],
+  ] as const)("reads a workstation that %s", (_, fields, tone, text) => {
+    const got = availability(create(AgentSchema, { ...mine, ...fields }), t0);
+    expect(got.tone).toBe(tone);
+    expect(got.text).toContain(text);
+  });
+
+  it("writes the install commands", () => {
+    expect(installCommands("https://agents.example.com")).toEqual({
+      unix: "curl -fsSL https://agents.example.com/agent/install.sh | sh",
+      windows: "irm https://agents.example.com/agent/install.ps1 | iex",
+    });
+  });
 });

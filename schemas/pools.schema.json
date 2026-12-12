@@ -2,17 +2,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/thoughts-on-things/freelane-ci/main/schemas/pools.schema.json",
   "title": "Freelane control plane pools",
-  "description": "The runner pools a Freelane control plane serves. Each pool is one GitHub runner scale set; workflows target it with runs-on: <pool name>.",
+  "description": "The runner pools a Freelane control plane serves. Each pool is one GitHub runner scale set; workflows target it with runs-on: <pool name>. Workstations add pools of their own as people connect their computers.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["pools"],
+  "anyOf": [{ "required": ["pools"] }, { "required": ["workstations"] }],
   "properties": {
     "pools": {
       "type": "object",
       "minProperties": 1,
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
       "additionalProperties": { "$ref": "#/$defs/pool" }
-    }
+    },
+    "workstations": { "$ref": "#/$defs/workstations" }
   },
   "$defs": {
     "pool": {
@@ -61,6 +62,41 @@
           "type": "integer",
           "minimum": 1,
           "description": "Most runners at once, across every agent."
+        }
+      }
+    },
+    "workstations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope"],
+      "description": "Lets people connect their own computers. A workstation runs only its owner's jobs, in a VM or container per job.",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "Where workstation scale sets register: an org login, or owner/name for one repository.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9_.-]+)?$",
+          "examples": ["my-org"]
+        },
+        "runner_group_id": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "Runner group of an org scope. 1 is the default group."
+        },
+        "max_runners": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 4,
+          "description": "Most jobs at once for one person on one platform, across their computers."
+        },
+        "image": {
+          "type": "string",
+          "description": "Runner image for Linux guests, with a fixed tag. Defaults to the runner built with the control plane; required for development builds."
+        },
+        "enroll": {
+          "enum": ["members", "admins"],
+          "default": "members",
+          "description": "Who may connect a workstation: any signed-in member, or only admins."
         }
       }
     }

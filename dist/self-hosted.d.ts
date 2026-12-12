@@ -16,8 +16,8 @@ export declare function selfHostedSkipReason(provider: ProviderConfig, job: JobC
 /** Free slots plus allowed queue. Live state wins over the configured concurrency. */
 export declare function selfHostedSlots(provider: ProviderConfig): number;
 export declare function selfHostedRunner(providerId: string, provider: ProviderConfig, job: JobConfig, context?: RouteContext): RunnerOption | undefined;
-/** Take one slot after a job is planned onto the pool. */
-export declare function consumeSelfHostedSlot(provider: ProviderConfig): void;
+/** Take one slot after a job is planned onto the pool, or onto the workstation pool it was given. */
+export declare function consumeSelfHostedSlot(provider: ProviderConfig, runner: string | string[]): void;
 export interface CapacityOptions {
     repo: string;
     /** Mints the workflow's GitHub OIDC token for an audience. Freelane pools need it. */
@@ -28,6 +28,9 @@ export interface CapacityOptions {
     runnersToken?: string;
     apiUrl?: string;
     fetchImpl?: FetchLike;
+    /** The workflow's actor and triggering actor. A run someone else re-ran never goes to the actor's workstations. */
+    actor?: string;
+    triggeringActor?: string;
 }
 /**
  * Sets free_slots on each self-hosted provider.

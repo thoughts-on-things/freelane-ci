@@ -70,52 +70,66 @@ func (s *Store) PoolRunners(ctx context.Context, pool string) ([]Runner, error) 
 	return s.queryRunners(ctx, nil, "WHERE pool = $1 ORDER BY name", pool)
 }
 
-// RunnersByAgent counts every agent's runners, whatever their pool or state.
-func (s *Store) RunnersByAgent(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.Query(ctx, "SELECT agent_id::text, count(*) FROM runners GROUP BY agent_id")
-	if err != nil {
-		return nil, fmt.Errorf("counting runners: %w", err)
+// Usage counts runners by agent, then by pool, whatever their state.
+type Usage map[string]map[string]int
+
+// CountRunners adds up runners by agent and pool.
+func CountRunners(runners []Runner) Usage {
+	u := Usage{}
+	for _, r := range runners {
+		if u[r.AgentID] == nil {
+			u[r.AgentID] = map[string]int{}
+		}
+		u[r.AgentID][r.Pool]++
 	}
-	counts := map[string]int{}
-	var id string
-	var n int
-	_, err = pgx.ForEachRow(rows, []any{&id, &n}, func() error {
-		counts[id] = n
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("counting runners: %w", err)
-	}
-	return counts, nil
+	return u
 }
 
-// PlaceRunner returns ErrNoRoom if the selected agent no longer serves the
-// pool or has no free slot.
+// Agent is how many runners the agent runs in all.
+func (u Usage) Agent(id string) int {
+	n := 0
+	for _, count := range u[id] {
+		n += count
+	}
+	return n
+}
+
+// Room is how many more of p's runners agent a can start.
+func (u Usage) Room(a Agent, p Pool) int {
+	return a.Room(p, u.Agent(a.ID), u[a.ID][p.Name])
+}
+
+// PlaceRunner adds a pending runner on its agent. It returns ErrNoRoom if the
+// agent no longer serves the pool or takes jobs, or has no free slot for it,
+// in all or for the runner's pool.
 func (s *Store) PlaceRunner(ctx context.Context, r Runner, now time.Time) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		var a Agent
-		p := Pool{Name: r.Pool}
 		// Locking the agent orders placements by every replica's pools.
-		err := tx.QueryRow(ctx, `
-			SELECT a.arch, a.slots, a.pools, a.last_seen_at, p.arch
-			FROM agents a JOIN pools p ON p.name = $2
-			WHERE a.id = $1 AND a.last_seen_at IS NOT NULL
-			FOR UPDATE OF a`, r.AgentID, r.Pool).Scan(&a.Arch, &a.Slots, &a.Pools, &a.LastSeenAt, &p.Arch)
+		a, err := scanAgent(tx.QueryRow(ctx, "SELECT "+agentColumns+" FROM agents WHERE id = $1 FOR UPDATE", r.AgentID))
 		if err == pgx.ErrNoRows {
 			return ErrNoRoom
 		}
 		if err != nil {
 			return fmt.Errorf("locking agent: %w", err)
 		}
+		p := Pool{Name: r.Pool}
+		err = tx.QueryRow(ctx, "SELECT arch, owner FROM pools WHERE name = $1", r.Pool).Scan(&p.Arch, &p.Owner)
+		if err == pgx.ErrNoRows {
+			return ErrNoRoom
+		}
+		if err != nil {
+			return fmt.Errorf("reading pool %s: %w", r.Pool, err)
+		}
 		if !a.Serves(p, now) {
 			return ErrNoRoom
 		}
 		// Count in a new statement so we see placements committed while waiting.
-		var used int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM runners WHERE agent_id = $1", r.AgentID).Scan(&used); err != nil {
+		var used, inPool int
+		if err := tx.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE pool = $2) FROM runners WHERE agent_id = $1",
+			r.AgentID, r.Pool).Scan(&used, &inPool); err != nil {
 			return fmt.Errorf("counting agent runners: %w", err)
 		}
-		if used >= a.Slots {
+		if a.Room(p, used, inPool) == 0 {
 			return ErrNoRoom
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO runners (name, pool, agent_id, state, state_since) VALUES ($1, $2, $3, 'pending', $4)`,

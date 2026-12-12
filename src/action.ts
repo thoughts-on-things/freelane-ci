@@ -85,6 +85,8 @@ async function configWithLiveCapacity(config: FreelaneConfig): Promise<FreelaneC
       repo,
       token: token || runnersToken,
       runnersToken: runnersToken || undefined,
+      actor: process.env.GITHUB_ACTOR,
+      triggeringActor: process.env.GITHUB_TRIGGERING_ACTOR,
       idToken: (audience) =>
         core.getIDToken(audience).catch((error: unknown) => {
           throw new Error(`a Freelane pool needs the workflow permission id-token: write (${error instanceof Error ? error.message : String(error)})`);
@@ -92,6 +94,11 @@ async function configWithLiveCapacity(config: FreelaneConfig): Promise<FreelaneC
     });
     for (const [id, provider] of Object.entries(next.providers)) {
       if (!isSelfHosted(provider)) continue;
+      if (provider.workstations) {
+        const offers = provider.workstation_offers ?? [];
+        core.info(`Workstations ${id}: ${offers.length ? offers.map((offer) => `${offer.pool} ${offer.free_slots} free`).join(", ") : "none online for this actor"}.`);
+        continue;
+      }
       const source = provider.freelane_url ? "Freelane" : runnersToken ? "live runners" : "max_concurrency";
       core.info(`Self-hosted ${id}: ${provider.free_slots} free slot(s) (${source}).`);
     }
@@ -101,7 +108,7 @@ async function configWithLiveCapacity(config: FreelaneConfig): Promise<FreelaneC
     core.warning(`Could not read self-hosted capacity; skipping self-hosted providers: ${error instanceof Error ? error.message : String(error)}`);
     return {
       ...config,
-      providers: Object.fromEntries(Object.entries(config.providers).map(([id, provider]) => [id, isSelfHosted(provider) ? { ...provider, free_slots: 0, max_queue: 0 } : provider]))
+      providers: Object.fromEntries(Object.entries(config.providers).map(([id, provider]) => [id, isSelfHosted(provider) ? { ...provider, free_slots: 0, max_queue: 0, workstation_offers: [] } : provider]))
     };
   }
 }

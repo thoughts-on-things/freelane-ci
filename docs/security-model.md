@@ -61,6 +61,29 @@ host.
 The agent controls its host through the Docker socket, and runners run
 untrusted code next to it, so run agents only on machines meant for CI.
 
+### Workstations
+
+A [workstation](workstations.md) is a person's own computer, so it runs only
+jobs its owner started, with their secrets:
+
+- It connects through a device login the owner approves while signed in to the
+  dashboard, so its owner is a verified GitHub login. Its pools carry that
+  login and only it.
+- The router asks for the OIDC token's `actor` workstations only, and skips
+  them when `GITHUB_TRIGGERING_ACTOR` differs, such as a re-run by someone else.
+- A job-started hook, installed by the agent in every guest, fails the job
+  unless `GITHUB_ACTOR` and `GITHUB_TRIGGERING_ACTOR` both equal the owner. That
+  catches a workflow that hardcodes the label, and fails closed if either is
+  missing.
+- Jobs run in a container (Linux) or a VM cloned per job (macOS on Tart,
+  Windows on Hyper-V) with no access to the owner's files, and the guest is
+  deleted after the job. The VM's runner gets its JIT config on stdin and the
+  file holding it is removed before the job starts.
+
+A workstation sees the secrets of its owner's jobs, which its owner can read
+anyway. A collaborator who can push to a branch can't start a job on it, but
+code the owner pushes, including dependencies, runs there.
+
 ### Dashboard and API
 
 Every dashboard screen and API call needs a [signed-in user](dashboard.md#sign-in):
@@ -104,6 +127,7 @@ stalls.
 | An admin | Enroll machines that receive the org's jobs and secrets | Admin team or list you choose, audit log, membership rechecked |
 | A removed org member | Keep a session | Signed out within 15 minutes, or at once with sign-out-everyone |
 | A job on a runner | Run any code next to the agent | Single-use JIT config, no credentials or socket in the container, no `NET_RAW`, cache scoped to its job |
+| A member's workstation | Run that member's own jobs | Device login approved by the owner, owner-only router query and job-started hook, a fresh guest per job |
 | A stolen agent credential | Take that agent's runners and the jobs routed to them | Revoke the agent; credentials are stored only as hashes |
 
 Out of scope: a compromised control plane host or database (it holds the App

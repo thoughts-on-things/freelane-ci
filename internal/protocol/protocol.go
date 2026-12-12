@@ -15,6 +15,8 @@ var (
 	// RunnerName is a valid runner name: a pool name, a dash and a random
 	// suffix. Agents check it before using a name in a Docker API path.
 	RunnerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}-[a-z0-9]{8}$`)
+	// Login is a GitHub login, such as a workstation's owner.
+	Login = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 )
 
 const (

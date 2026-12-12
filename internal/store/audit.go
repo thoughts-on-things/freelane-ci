@@ -19,6 +19,9 @@ const (
 	AuditEnrollmentTokenCreated = "enrollment_token_created"
 	AuditAgentEnrolled          = "agent_enrolled"
 	AuditAgentRevoked           = "agent_revoked"
+	AuditDeviceApproved         = "device_approved"
+	AuditAgentPaused            = "agent_paused"
+	AuditAgentResumed           = "agent_resumed"
 )
 
 // AuditEvent records who did what to whom, and from where.

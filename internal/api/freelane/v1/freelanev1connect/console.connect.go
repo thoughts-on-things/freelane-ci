@@ -54,9 +54,24 @@ const (
 	// AgentsServiceRevokeAgentProcedure is the fully-qualified name of the AgentsService's RevokeAgent
 	// RPC.
 	AgentsServiceRevokeAgentProcedure = "/freelane.v1.AgentsService/RevokeAgent"
+	// AgentsServiceGetAgentSetupProcedure is the fully-qualified name of the AgentsService's
+	// GetAgentSetup RPC.
+	AgentsServiceGetAgentSetupProcedure = "/freelane.v1.AgentsService/GetAgentSetup"
+	// AgentsServiceGetDeviceLoginProcedure is the fully-qualified name of the AgentsService's
+	// GetDeviceLogin RPC.
+	AgentsServiceGetDeviceLoginProcedure = "/freelane.v1.AgentsService/GetDeviceLogin"
+	// AgentsServiceApproveDeviceLoginProcedure is the fully-qualified name of the AgentsService's
+	// ApproveDeviceLogin RPC.
+	AgentsServiceApproveDeviceLoginProcedure = "/freelane.v1.AgentsService/ApproveDeviceLogin"
+	// AgentsServicePauseAgentProcedure is the fully-qualified name of the AgentsService's PauseAgent
+	// RPC.
+	AgentsServicePauseAgentProcedure = "/freelane.v1.AgentsService/PauseAgent"
 	// CapacityServiceGetCapacityProcedure is the fully-qualified name of the CapacityService's
 	// GetCapacity RPC.
 	CapacityServiceGetCapacityProcedure = "/freelane.v1.CapacityService/GetCapacity"
+	// CapacityServiceListWorkstationsProcedure is the fully-qualified name of the CapacityService's
+	// ListWorkstations RPC.
+	CapacityServiceListWorkstationsProcedure = "/freelane.v1.CapacityService/ListWorkstations"
 )
 
 // SessionServiceClient is a client for the freelane.v1.SessionService service.
@@ -231,8 +246,19 @@ func (UnimplementedAuditServiceHandler) ListAuditEvents(context.Context, *connec
 
 // AgentsServiceClient is a client for the freelane.v1.AgentsService service.
 type AgentsServiceClient interface {
+	// Admins only.
 	CreateEnrollmentToken(context.Context, *connect.Request[v1.CreateEnrollmentTokenRequest]) (*connect.Response[v1.CreateEnrollmentTokenResponse], error)
+	// Admins, or a workstation's owner.
 	RevokeAgent(context.Context, *connect.Request[v1.RevokeAgentRequest]) (*connect.Response[v1.RevokeAgentResponse], error)
+	// What a new machine's install command needs. Any signed-in user.
+	GetAgentSetup(context.Context, *connect.Request[v1.GetAgentSetupRequest]) (*connect.Response[v1.GetAgentSetupResponse], error)
+	// The machine waiting behind a device login's user code, so the user sees
+	// what they approve. Users who may add workstations.
+	GetDeviceLogin(context.Context, *connect.Request[v1.GetDeviceLoginRequest]) (*connect.Response[v1.GetDeviceLoginResponse], error)
+	// Makes the machine a workstation of the caller.
+	ApproveDeviceLogin(context.Context, *connect.Request[v1.ApproveDeviceLoginRequest]) (*connect.Response[v1.ApproveDeviceLoginResponse], error)
+	// Pauses or resumes a workstation. Admins, or its owner.
+	PauseAgent(context.Context, *connect.Request[v1.PauseAgentRequest]) (*connect.Response[v1.PauseAgentResponse], error)
 }
 
 // NewAgentsServiceClient constructs a client for the freelane.v1.AgentsService service. By default,
@@ -258,6 +284,30 @@ func NewAgentsServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(agentsServiceMethods.ByName("RevokeAgent")),
 			connect.WithClientOptions(opts...),
 		),
+		getAgentSetup: connect.NewClient[v1.GetAgentSetupRequest, v1.GetAgentSetupResponse](
+			httpClient,
+			baseURL+AgentsServiceGetAgentSetupProcedure,
+			connect.WithSchema(agentsServiceMethods.ByName("GetAgentSetup")),
+			connect.WithClientOptions(opts...),
+		),
+		getDeviceLogin: connect.NewClient[v1.GetDeviceLoginRequest, v1.GetDeviceLoginResponse](
+			httpClient,
+			baseURL+AgentsServiceGetDeviceLoginProcedure,
+			connect.WithSchema(agentsServiceMethods.ByName("GetDeviceLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		approveDeviceLogin: connect.NewClient[v1.ApproveDeviceLoginRequest, v1.ApproveDeviceLoginResponse](
+			httpClient,
+			baseURL+AgentsServiceApproveDeviceLoginProcedure,
+			connect.WithSchema(agentsServiceMethods.ByName("ApproveDeviceLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		pauseAgent: connect.NewClient[v1.PauseAgentRequest, v1.PauseAgentResponse](
+			httpClient,
+			baseURL+AgentsServicePauseAgentProcedure,
+			connect.WithSchema(agentsServiceMethods.ByName("PauseAgent")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -265,6 +315,10 @@ func NewAgentsServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 type agentsServiceClient struct {
 	createEnrollmentToken *connect.Client[v1.CreateEnrollmentTokenRequest, v1.CreateEnrollmentTokenResponse]
 	revokeAgent           *connect.Client[v1.RevokeAgentRequest, v1.RevokeAgentResponse]
+	getAgentSetup         *connect.Client[v1.GetAgentSetupRequest, v1.GetAgentSetupResponse]
+	getDeviceLogin        *connect.Client[v1.GetDeviceLoginRequest, v1.GetDeviceLoginResponse]
+	approveDeviceLogin    *connect.Client[v1.ApproveDeviceLoginRequest, v1.ApproveDeviceLoginResponse]
+	pauseAgent            *connect.Client[v1.PauseAgentRequest, v1.PauseAgentResponse]
 }
 
 // CreateEnrollmentToken calls freelane.v1.AgentsService.CreateEnrollmentToken.
@@ -277,10 +331,41 @@ func (c *agentsServiceClient) RevokeAgent(ctx context.Context, req *connect.Requ
 	return c.revokeAgent.CallUnary(ctx, req)
 }
 
+// GetAgentSetup calls freelane.v1.AgentsService.GetAgentSetup.
+func (c *agentsServiceClient) GetAgentSetup(ctx context.Context, req *connect.Request[v1.GetAgentSetupRequest]) (*connect.Response[v1.GetAgentSetupResponse], error) {
+	return c.getAgentSetup.CallUnary(ctx, req)
+}
+
+// GetDeviceLogin calls freelane.v1.AgentsService.GetDeviceLogin.
+func (c *agentsServiceClient) GetDeviceLogin(ctx context.Context, req *connect.Request[v1.GetDeviceLoginRequest]) (*connect.Response[v1.GetDeviceLoginResponse], error) {
+	return c.getDeviceLogin.CallUnary(ctx, req)
+}
+
+// ApproveDeviceLogin calls freelane.v1.AgentsService.ApproveDeviceLogin.
+func (c *agentsServiceClient) ApproveDeviceLogin(ctx context.Context, req *connect.Request[v1.ApproveDeviceLoginRequest]) (*connect.Response[v1.ApproveDeviceLoginResponse], error) {
+	return c.approveDeviceLogin.CallUnary(ctx, req)
+}
+
+// PauseAgent calls freelane.v1.AgentsService.PauseAgent.
+func (c *agentsServiceClient) PauseAgent(ctx context.Context, req *connect.Request[v1.PauseAgentRequest]) (*connect.Response[v1.PauseAgentResponse], error) {
+	return c.pauseAgent.CallUnary(ctx, req)
+}
+
 // AgentsServiceHandler is an implementation of the freelane.v1.AgentsService service.
 type AgentsServiceHandler interface {
+	// Admins only.
 	CreateEnrollmentToken(context.Context, *connect.Request[v1.CreateEnrollmentTokenRequest]) (*connect.Response[v1.CreateEnrollmentTokenResponse], error)
+	// Admins, or a workstation's owner.
 	RevokeAgent(context.Context, *connect.Request[v1.RevokeAgentRequest]) (*connect.Response[v1.RevokeAgentResponse], error)
+	// What a new machine's install command needs. Any signed-in user.
+	GetAgentSetup(context.Context, *connect.Request[v1.GetAgentSetupRequest]) (*connect.Response[v1.GetAgentSetupResponse], error)
+	// The machine waiting behind a device login's user code, so the user sees
+	// what they approve. Users who may add workstations.
+	GetDeviceLogin(context.Context, *connect.Request[v1.GetDeviceLoginRequest]) (*connect.Response[v1.GetDeviceLoginResponse], error)
+	// Makes the machine a workstation of the caller.
+	ApproveDeviceLogin(context.Context, *connect.Request[v1.ApproveDeviceLoginRequest]) (*connect.Response[v1.ApproveDeviceLoginResponse], error)
+	// Pauses or resumes a workstation. Admins, or its owner.
+	PauseAgent(context.Context, *connect.Request[v1.PauseAgentRequest]) (*connect.Response[v1.PauseAgentResponse], error)
 }
 
 // NewAgentsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -302,12 +387,44 @@ func NewAgentsServiceHandler(svc AgentsServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(agentsServiceMethods.ByName("RevokeAgent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentsServiceGetAgentSetupHandler := connect.NewUnaryHandler(
+		AgentsServiceGetAgentSetupProcedure,
+		svc.GetAgentSetup,
+		connect.WithSchema(agentsServiceMethods.ByName("GetAgentSetup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentsServiceGetDeviceLoginHandler := connect.NewUnaryHandler(
+		AgentsServiceGetDeviceLoginProcedure,
+		svc.GetDeviceLogin,
+		connect.WithSchema(agentsServiceMethods.ByName("GetDeviceLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentsServiceApproveDeviceLoginHandler := connect.NewUnaryHandler(
+		AgentsServiceApproveDeviceLoginProcedure,
+		svc.ApproveDeviceLogin,
+		connect.WithSchema(agentsServiceMethods.ByName("ApproveDeviceLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentsServicePauseAgentHandler := connect.NewUnaryHandler(
+		AgentsServicePauseAgentProcedure,
+		svc.PauseAgent,
+		connect.WithSchema(agentsServiceMethods.ByName("PauseAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/freelane.v1.AgentsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentsServiceCreateEnrollmentTokenProcedure:
 			agentsServiceCreateEnrollmentTokenHandler.ServeHTTP(w, r)
 		case AgentsServiceRevokeAgentProcedure:
 			agentsServiceRevokeAgentHandler.ServeHTTP(w, r)
+		case AgentsServiceGetAgentSetupProcedure:
+			agentsServiceGetAgentSetupHandler.ServeHTTP(w, r)
+		case AgentsServiceGetDeviceLoginProcedure:
+			agentsServiceGetDeviceLoginHandler.ServeHTTP(w, r)
+		case AgentsServiceApproveDeviceLoginProcedure:
+			agentsServiceApproveDeviceLoginHandler.ServeHTTP(w, r)
+		case AgentsServicePauseAgentProcedure:
+			agentsServicePauseAgentHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -325,9 +442,28 @@ func (UnimplementedAgentsServiceHandler) RevokeAgent(context.Context, *connect.R
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentsService.RevokeAgent is not implemented"))
 }
 
+func (UnimplementedAgentsServiceHandler) GetAgentSetup(context.Context, *connect.Request[v1.GetAgentSetupRequest]) (*connect.Response[v1.GetAgentSetupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentsService.GetAgentSetup is not implemented"))
+}
+
+func (UnimplementedAgentsServiceHandler) GetDeviceLogin(context.Context, *connect.Request[v1.GetDeviceLoginRequest]) (*connect.Response[v1.GetDeviceLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentsService.GetDeviceLogin is not implemented"))
+}
+
+func (UnimplementedAgentsServiceHandler) ApproveDeviceLogin(context.Context, *connect.Request[v1.ApproveDeviceLoginRequest]) (*connect.Response[v1.ApproveDeviceLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentsService.ApproveDeviceLogin is not implemented"))
+}
+
+func (UnimplementedAgentsServiceHandler) PauseAgent(context.Context, *connect.Request[v1.PauseAgentRequest]) (*connect.Response[v1.PauseAgentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.AgentsService.PauseAgent is not implemented"))
+}
+
 // CapacityServiceClient is a client for the freelane.v1.CapacityService service.
 type CapacityServiceClient interface {
 	GetCapacity(context.Context, *connect.Request[v1.GetCapacityRequest]) (*connect.Response[v1.GetCapacityResponse], error)
+	// ListWorkstations offers the workstations of the workflow's actor, the only
+	// person whose jobs they run.
+	ListWorkstations(context.Context, *connect.Request[v1.ListWorkstationsRequest]) (*connect.Response[v1.ListWorkstationsResponse], error)
 }
 
 // NewCapacityServiceClient constructs a client for the freelane.v1.CapacityService service. By
@@ -347,12 +483,19 @@ func NewCapacityServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(capacityServiceMethods.ByName("GetCapacity")),
 			connect.WithClientOptions(opts...),
 		),
+		listWorkstations: connect.NewClient[v1.ListWorkstationsRequest, v1.ListWorkstationsResponse](
+			httpClient,
+			baseURL+CapacityServiceListWorkstationsProcedure,
+			connect.WithSchema(capacityServiceMethods.ByName("ListWorkstations")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // capacityServiceClient implements CapacityServiceClient.
 type capacityServiceClient struct {
-	getCapacity *connect.Client[v1.GetCapacityRequest, v1.GetCapacityResponse]
+	getCapacity      *connect.Client[v1.GetCapacityRequest, v1.GetCapacityResponse]
+	listWorkstations *connect.Client[v1.ListWorkstationsRequest, v1.ListWorkstationsResponse]
 }
 
 // GetCapacity calls freelane.v1.CapacityService.GetCapacity.
@@ -360,9 +503,17 @@ func (c *capacityServiceClient) GetCapacity(ctx context.Context, req *connect.Re
 	return c.getCapacity.CallUnary(ctx, req)
 }
 
+// ListWorkstations calls freelane.v1.CapacityService.ListWorkstations.
+func (c *capacityServiceClient) ListWorkstations(ctx context.Context, req *connect.Request[v1.ListWorkstationsRequest]) (*connect.Response[v1.ListWorkstationsResponse], error) {
+	return c.listWorkstations.CallUnary(ctx, req)
+}
+
 // CapacityServiceHandler is an implementation of the freelane.v1.CapacityService service.
 type CapacityServiceHandler interface {
 	GetCapacity(context.Context, *connect.Request[v1.GetCapacityRequest]) (*connect.Response[v1.GetCapacityResponse], error)
+	// ListWorkstations offers the workstations of the workflow's actor, the only
+	// person whose jobs they run.
+	ListWorkstations(context.Context, *connect.Request[v1.ListWorkstationsRequest]) (*connect.Response[v1.ListWorkstationsResponse], error)
 }
 
 // NewCapacityServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -378,10 +529,18 @@ func NewCapacityServiceHandler(svc CapacityServiceHandler, opts ...connect.Handl
 		connect.WithSchema(capacityServiceMethods.ByName("GetCapacity")),
 		connect.WithHandlerOptions(opts...),
 	)
+	capacityServiceListWorkstationsHandler := connect.NewUnaryHandler(
+		CapacityServiceListWorkstationsProcedure,
+		svc.ListWorkstations,
+		connect.WithSchema(capacityServiceMethods.ByName("ListWorkstations")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/freelane.v1.CapacityService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case CapacityServiceGetCapacityProcedure:
 			capacityServiceGetCapacityHandler.ServeHTTP(w, r)
+		case CapacityServiceListWorkstationsProcedure:
+			capacityServiceListWorkstationsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -393,4 +552,8 @@ type UnimplementedCapacityServiceHandler struct{}
 
 func (UnimplementedCapacityServiceHandler) GetCapacity(context.Context, *connect.Request[v1.GetCapacityRequest]) (*connect.Response[v1.GetCapacityResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.CapacityService.GetCapacity is not implemented"))
+}
+
+func (UnimplementedCapacityServiceHandler) ListWorkstations(context.Context, *connect.Request[v1.ListWorkstationsRequest]) (*connect.Response[v1.ListWorkstationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("freelane.v1.CapacityService.ListWorkstations is not implemented"))
 }
