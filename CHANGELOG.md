@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/thoughts-on-things/freelane-ci/compare/v0.12.0...v0.12.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* recheck runner placement and registration before dispatch ([#63](https://github.com/thoughts-on-things/freelane-ci/issues/63)) ([5e86079](https://github.com/thoughts-on-things/freelane-ci/commit/5e86079aae5fd4364e2849e0e68769764627dcaf))
+
 ## [0.12.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.11.0...v0.12.0) (2026-12-12)
 
 
