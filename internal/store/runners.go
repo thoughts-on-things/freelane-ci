@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,7 +15,7 @@ type RunnerState string
 const (
 	// RunnerPending is placed on an agent and waits for it to start.
 	RunnerPending RunnerState = "pending"
-	// RunnerStarting was sent to its agent, which has not reported it yet.
+	// RunnerStarting is claimed for registration or awaiting its first report.
 	RunnerStarting RunnerState = "starting"
 	RunnerIdle     RunnerState = "idle"
 	RunnerBusy     RunnerState = "busy"
@@ -90,23 +89,33 @@ func (s *Store) RunnersByAgent(ctx context.Context) (map[string]int, error) {
 	return counts, nil
 }
 
-// PlaceRunner adds a pending runner on its agent, unless that would use more
-// slots than the agent has (ErrNoRoom).
+// PlaceRunner returns ErrNoRoom if the selected agent no longer serves the
+// pool or has no free slot.
 func (s *Store) PlaceRunner(ctx context.Context, r Runner, now time.Time) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		var slots, used int
+		var a Agent
+		p := Pool{Name: r.Pool}
 		// Locking the agent orders placements by every replica's pools.
-		err := tx.QueryRow(ctx, "SELECT slots FROM agents WHERE id = $1 FOR UPDATE", r.AgentID).Scan(&slots)
+		err := tx.QueryRow(ctx, `
+			SELECT a.arch, a.slots, a.pools, a.last_seen_at, p.arch
+			FROM agents a JOIN pools p ON p.name = $2
+			WHERE a.id = $1 AND a.last_seen_at IS NOT NULL
+			FOR UPDATE OF a`, r.AgentID, r.Pool).Scan(&a.Arch, &a.Slots, &a.Pools, &a.LastSeenAt, &p.Arch)
 		if err == pgx.ErrNoRows {
-			return fmt.Errorf("agent %s: %w", r.AgentID, ErrNotFound)
+			return ErrNoRoom
 		}
 		if err != nil {
 			return fmt.Errorf("locking agent: %w", err)
 		}
+		if !a.Serves(p, now) {
+			return ErrNoRoom
+		}
+		// Count in a new statement so we see placements committed while waiting.
+		var used int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM runners WHERE agent_id = $1", r.AgentID).Scan(&used); err != nil {
 			return fmt.Errorf("counting agent runners: %w", err)
 		}
-		if used >= slots {
+		if used >= a.Slots {
 			return ErrNoRoom
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO runners (name, pool, agent_id, state, state_since) VALUES ($1, $2, $3, 'pending', $4)`,
@@ -144,23 +153,49 @@ func (s *Store) ClaimPending(ctx context.Context, agentID string, now time.Time)
 	return runners, err
 }
 
-// SetGitHubRunnerID records the ID GitHub gave a runner's registration.
-func (s *Store) SetGitHubRunnerID(ctx context.Context, name string, id int64) error {
-	if _, err := s.db.Exec(ctx, "UPDATE runners SET github_runner_id = $2 WHERE name = $1", name, id); err != nil {
-		return fmt.Errorf("saving GitHub runner ID of %s: %w", name, err)
+const unregisteredClaim = `name = $1 AND agent_id = $2 AND state_since = $3
+	AND state = 'starting' AND github_runner_id = 0`
+
+// PoolForClaim skips claims retired while earlier registrations were in flight.
+func (s *Store) PoolForClaim(ctx context.Context, r Runner) (Pool, error) {
+	p, err := scanPool(s.db.QueryRow(ctx, `
+		SELECT `+poolColumns+` FROM pools
+		WHERE name = (SELECT pool FROM runners WHERE `+unregisteredClaim+")", r.Name, r.AgentID, r.StateSince))
+	if err == pgx.ErrNoRows {
+		return Pool{}, fmt.Errorf("runner claim %s: %w", r.Name, ErrNotFound)
+	}
+	if err != nil {
+		return Pool{}, fmt.Errorf("reading pool for runner %s: %w", r.Name, err)
+	}
+	return p, nil
+}
+
+// RegisterRunner records GitHub's registration only while the claim still
+// belongs to this dispatch. The agent's grace period starts at delivery.
+func (s *Store) RegisterRunner(ctx context.Context, r Runner, id int64, now time.Time) error {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE runners SET github_runner_id = $4, state_since = $5
+		WHERE `+unregisteredClaim, r.Name, r.AgentID, r.StateSince, id, now)
+	if err != nil {
+		return fmt.Errorf("registering runner %s: %w", r.Name, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("runner claim %s: %w", r.Name, ErrNotFound)
 	}
 	return nil
 }
 
 // RemovingRunners names an agent's runners that it must remove.
 func (s *Store) RemovingRunners(ctx context.Context, agentID string) ([]string, error) {
-	runners, err := s.queryRunners(ctx, nil, "WHERE agent_id = $1 AND state = 'removing' ORDER BY name", agentID)
-	if err != nil {
-		return nil, err
+	var names []string
+	err := s.db.QueryRow(ctx, `
+		SELECT ARRAY(SELECT name FROM runners WHERE agent_id = $1 AND state = 'removing' ORDER BY name)
+		FROM agents WHERE id = $1`, agentID).Scan(&names)
+	if err == pgx.ErrNoRows {
+		return nil, fmt.Errorf("agent %s: %w", agentID, ErrNotFound)
 	}
-	names := make([]string, len(runners))
-	for i, r := range runners {
-		names[i] = r.Name
+	if err != nil {
+		return nil, fmt.Errorf("listing runners to remove: %w", err)
 	}
 	return names, nil
 }
@@ -186,16 +221,6 @@ func (s *Store) MarkRemoving(ctx context.Context, name string, from RunnerState,
 	return moved, err
 }
 
-// DeleteRunner forgets a runner whose container never started.
-func (s *Store) DeleteRunner(ctx context.Context, name string) error {
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "DELETE FROM runners WHERE name = $1", name); err != nil {
-			return fmt.Errorf("deleting runner %s: %w", name, err)
-		}
-		return notify(ctx, tx, fleetTopic)
-	})
-}
-
 // Reconciliation is what an agent's report changed.
 type Reconciliation struct {
 	// Remove names containers the agent must remove.
@@ -216,52 +241,63 @@ type Report struct {
 	Failed []string
 }
 
+func runnerNames(names []string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
+
 // Reconcile compares an agent's report with its runners' rows. A starting
 // runner counts as gone once the agent reports it failed, once the agent no
 // longer mentions it after grace (its start command was lost), or once it has
 // been starting for startTimeout.
 func (s *Store) Reconcile(ctx context.Context, agentID string, report Report, now time.Time, grace, startTimeout time.Duration) (Reconciliation, error) {
+	containers := runnerNames(report.Containers)
+	starting := runnerNames(report.Starting)
+	failed := runnerNames(report.Failed)
 	var result Reconciliation
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		runners, err := s.queryRunners(ctx, tx, "WHERE agent_id = $1 FOR UPDATE", agentID)
 		if err != nil {
 			return err
 		}
-		known := map[string]bool{}
-		changed := false
+		var idle, gone []string
 		for _, r := range runners {
-			known[r.Name] = true
-			present := slices.Contains(report.Containers, r.Name)
-			starting := now.Sub(r.StateSince) < startTimeout &&
-				(slices.Contains(report.Starting, r.Name) || now.Sub(r.StateSince) < grace)
+			present := containers[r.Name]
+			delete(containers, r.Name)
+			age := now.Sub(r.StateSince)
 			switch {
 			case r.State == RunnerRemoving && present:
 				result.Remove = append(result.Remove, r.Name)
 			case r.State == RunnerStarting && present:
-				if _, err := tx.Exec(ctx, "UPDATE runners SET state = 'idle', state_since = $2 WHERE name = $1", r.Name, now); err != nil {
-					return fmt.Errorf("marking %s idle: %w", r.Name, err)
-				}
-				changed = true
+				idle = append(idle, r.Name)
 			case present, r.State == RunnerPending,
-				r.State == RunnerStarting && starting && !slices.Contains(report.Failed, r.Name):
+				r.State == RunnerStarting && !failed[r.Name] && age < startTimeout && (starting[r.Name] || age < grace):
 			default:
-				if _, err := tx.Exec(ctx, "DELETE FROM runners WHERE name = $1", r.Name); err != nil {
-					return fmt.Errorf("forgetting %s: %w", r.Name, err)
-				}
+				gone = append(gone, r.Name)
 				result.Gone = append(result.Gone, r)
-				changed = true
 			}
 		}
-		for _, name := range report.Containers {
-			if !known[name] {
-				result.Remove = append(result.Remove, name)
-			}
+		for name := range containers {
+			result.Remove = append(result.Remove, name)
 		}
-		if !changed {
+		if len(idle) == 0 && len(gone) == 0 {
 			return nil
 		}
-		if err := closeJobs(ctx, tx, result.Gone, now); err != nil {
-			return err
+		if len(idle) > 0 {
+			if _, err := tx.Exec(ctx, "UPDATE runners SET state = 'idle', state_since = $2 WHERE name = ANY($1)", idle, now); err != nil {
+				return fmt.Errorf("marking runners idle: %w", err)
+			}
+		}
+		if len(gone) > 0 {
+			if _, err := tx.Exec(ctx, "DELETE FROM runners WHERE name = ANY($1)", gone); err != nil {
+				return fmt.Errorf("forgetting runners: %w", err)
+			}
+			if err := closeJobs(ctx, tx, result.Gone, now); err != nil {
+				return err
+			}
 		}
 		return notify(ctx, tx, fleetTopic)
 	})

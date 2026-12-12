@@ -81,11 +81,19 @@ func TestSyncPools(t *testing.T) {
 func TestStartBackoff(t *testing.T) {
 	s := storetest.New(t)
 	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	agent := enroll(t, s, "box", 1, "a")
+	fail := func() time.Time {
+		t.Helper()
+		must(t, s.PlaceRunner(ctx, store.Runner{Name: "runner", Pool: "a", AgentID: agent.ID}, t0))
+		claimed, err := s.ClaimPending(ctx, agent.ID, t0)
+		must(t, err)
+		retry, err := s.StartFailed(ctx, claimed[0], t0)
+		must(t, err)
+		return retry
+	}
 	var waits []time.Duration
 	for range 4 {
-		retry, err := s.StartFailed(ctx, "a", t0)
-		must(t, err)
-		waits = append(waits, retry.Sub(t0))
+		waits = append(waits, fail().Sub(t0))
 	}
 	if !slices.Equal(waits, []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second}) {
 		t.Fatalf("waits = %v, want doubling from 5s", waits)
@@ -99,7 +107,7 @@ func TestStartBackoff(t *testing.T) {
 	if p, _ = s.GetPool(ctx, "a"); !p.StartRetryAt.IsZero() {
 		t.Fatalf("StartRetryAt after a success = %v, want zero", p.StartRetryAt)
 	}
-	if retry, _ := s.StartFailed(ctx, "a", t0); !retry.Equal(t0.Add(5 * time.Second)) {
+	if retry := fail(); !retry.Equal(t0.Add(5 * time.Second)) {
 		t.Fatalf("first failure after a success waits %v, want 5s again", retry.Sub(t0))
 	}
 }
@@ -198,11 +206,10 @@ func TestReconcile(t *testing.T) {
 	s := storetest.New(t)
 	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
 	agent := enroll(t, s, "box", 6, "a")
-	for _, name := range []string{"started", "late", "slow", "idle", "leaving", "pending"} {
+	for _, name := range []string{"started", "late", "slow", "idle", "leaving"} {
 		must(t, s.PlaceRunner(ctx, store.Runner{Name: name, Pool: "a", AgentID: agent.ID}, t0))
 	}
 	// Everything but "pending" was sent to the agent; "slow" long ago.
-	must(t, s.DeleteRunner(ctx, "pending"))
 	_, err := s.ClaimPending(ctx, agent.ID, t0)
 	must(t, err)
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "pending", Pool: "a", AgentID: agent.ID}, t0))
@@ -699,5 +706,90 @@ func TestExpireDropsOldAuditEvents(t *testing.T) {
 	must(t, err)
 	if len(events) != 1 || events[0].Actor != "mona" || events[0].IP != "192.0.2.1" {
 		t.Fatalf("events = %+v, want only the recent one", events)
+	}
+}
+
+func TestPlaceRunnerChecksCurrentOffer(t *testing.T) {
+	s := storetest.New(t)
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}))
+	a := enroll(t, s, "box", 3, "a")
+	for _, tc := range []struct {
+		name, arch, pool string
+		age              time.Duration
+	}{
+		{"dropped pool", "amd64", "b", 0},
+		{"wrong architecture", "arm64", "a", 0},
+		{"offline", "amd64", "a", store.OfflineAfter},
+	} {
+		must(t, s.SaveOffer(ctx, a.ID, store.Offer{Arch: tc.arch, Slots: 3, Pools: []string{tc.pool}}, t0))
+		err := s.PlaceRunner(ctx, store.Runner{Name: tc.name, Pool: "a", AgentID: a.ID}, t0.Add(tc.age))
+		if !errors.Is(err, store.ErrNoRoom) {
+			t.Errorf("%s: got %v, want ErrNoRoom", tc.name, err)
+		}
+	}
+}
+
+func TestReconcileRemovesEachUnknownContainerOnce(t *testing.T) {
+	s := storetest.New(t)
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	agent := enroll(t, s, "box", 1, "a")
+	report := store.Report{Containers: []string{"stray", "stray"}}
+	got, err := s.Reconcile(ctx, agent.ID, report, t0, time.Minute, time.Hour)
+	must(t, err)
+	if !slices.Equal(got.Remove, []string{"stray"}) {
+		t.Fatalf("Remove = %v, want one removal", got.Remove)
+	}
+}
+
+func TestChangedOfferReleasesUnregisteredRunners(t *testing.T) {
+	s := storetest.New(t)
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}))
+	a := enroll(t, s, "box", 4, "a", "b")
+	place := func(name, pool string) {
+		t.Helper()
+		must(t, s.PlaceRunner(ctx, store.Runner{Name: name, Pool: pool, AgentID: a.ID}, t0))
+	}
+	place("registered", "a")
+	place("starting", "a")
+	claimed, err := s.ClaimPending(ctx, a.ID, t0)
+	must(t, err)
+	for _, r := range claimed {
+		if r.Name == "registered" {
+			must(t, s.RegisterRunner(ctx, r, 1, t0))
+		}
+	}
+	place("pending", "a")
+	place("kept", "b")
+	must(t, s.SaveOffer(ctx, a.ID, store.Offer{Arch: "amd64", Slots: 4, Pools: []string{"b"}}, t0))
+	runners, err := s.ListRunners(ctx)
+	must(t, err)
+	if len(runners) != 2 || runners[0].Name != "kept" || runners[1].Name != "registered" {
+		t.Fatalf("runners after dropping a pool = %+v", runners)
+	}
+	must(t, s.SaveOffer(ctx, a.ID, store.Offer{Arch: "amd64", Slots: 1, Pools: []string{"b"}}, t0))
+	runners, err = s.ListRunners(ctx)
+	must(t, err)
+	if len(runners) != 1 || runners[0].Name != "registered" {
+		t.Fatalf("runners after reducing slots = %+v", runners)
+	}
+}
+
+func TestRegistrationRestartsGraceForDelivery(t *testing.T) {
+	s := storetest.New(t)
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	a := enroll(t, s, "box", 1, "a")
+	must(t, s.PlaceRunner(ctx, store.Runner{Name: "r", Pool: "a", AgentID: a.ID}, t0))
+	claimed, err := s.ClaimPending(ctx, a.ID, t0)
+	must(t, err)
+	must(t, s.RegisterRunner(ctx, claimed[0], 7, t0.Add(25*time.Second)))
+	got, err := s.Reconcile(ctx, a.ID, store.Report{}, t0.Add(31*time.Second), 30*time.Second, time.Minute)
+	must(t, err)
+	if len(got.Gone) != 0 {
+		t.Fatalf("freed a runner only six seconds after registration: %v", got.Gone)
+	}
+	got, err = s.Reconcile(ctx, a.ID, store.Report{}, t0.Add(56*time.Second), 30*time.Second, time.Minute)
+	must(t, err)
+	if len(got.Gone) != 1 || got.Gone[0].GitHubRunnerID != 7 {
+		t.Fatalf("want the lost registration after grace, got %v", got.Gone)
 	}
 }

@@ -46,26 +46,32 @@ const (
 	maxStartRetry   = 5 * time.Minute
 )
 
-// StartFailed records that registering one of the pool's runners failed and
-// returns when the pool may place runners again.
-func (s *Store) StartFailed(ctx context.Context, pool string, now time.Time) (time.Time, error) {
-	var failures int
-	err := s.db.QueryRow(ctx, "UPDATE pools SET start_failures = start_failures + 1 WHERE name = $1 RETURNING start_failures", pool).Scan(&failures)
-	if err == pgx.ErrNoRows {
-		return time.Time{}, fmt.Errorf("pool %s: %w", pool, ErrNotFound)
-	}
-	if err != nil {
-		return time.Time{}, fmt.Errorf("recording failed start in %s: %w", pool, err)
-	}
-	wait := maxStartRetry
-	if failures < 20 {
-		wait = min(maxStartRetry, firstStartRetry<<(failures-1))
-	}
-	retry := now.Add(wait)
-	if _, err := s.db.Exec(ctx, "UPDATE pools SET start_retry_at = $2 WHERE name = $1", pool, retry); err != nil {
-		return time.Time{}, fmt.Errorf("recording failed start in %s: %w", pool, err)
-	}
-	return retry, nil
+// StartFailed releases a failed claim and pauses its pool in one transaction.
+// A claim already retired by a report or revocation needs no backoff.
+func (s *Store) StartFailed(ctx context.Context, r Runner, now time.Time) (time.Time, error) {
+	var retry time.Time
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var pool string
+		err := tx.QueryRow(ctx, "DELETE FROM runners WHERE "+unregisteredClaim+" RETURNING pool",
+			r.Name, r.AgentID, r.StateSince).Scan(&pool)
+		if err == pgx.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("releasing runner %s: %w", r.Name, err)
+		}
+		var failures int
+		if err := tx.QueryRow(ctx, "SELECT start_failures FROM pools WHERE name = $1 FOR UPDATE", pool).Scan(&failures); err != nil {
+			return fmt.Errorf("reading failed starts in %s: %w", pool, err)
+		}
+		wait := min(maxStartRetry, firstStartRetry<<min(failures, 20))
+		retry = now.Add(wait)
+		if _, err := tx.Exec(ctx, "UPDATE pools SET start_failures = start_failures + 1, start_retry_at = $2 WHERE name = $1", pool, retry); err != nil {
+			return fmt.Errorf("recording failed start in %s: %w", pool, err)
+		}
+		return notify(ctx, tx, fleetTopic)
+	})
+	return retry, err
 }
 
 // StartSucceeded clears a pool's backoff once a registration works.

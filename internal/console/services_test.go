@@ -185,9 +185,9 @@ func TestEnrollmentAndRevocation(t *testing.T) {
 
 	must(t, f.store.SaveOffer(ctx, agent.ID, store.Offer{Arch: "amd64", Slots: 1, Pools: []string{"pool"}}, t0))
 	must(t, f.store.PlaceRunner(ctx, store.Runner{Name: "pool-a", Pool: "pool", AgentID: agent.ID}, t0))
-	_, err = f.store.ClaimPending(ctx, agent.ID, t0)
+	claimed, err := f.store.ClaimPending(ctx, agent.ID, t0)
 	must(t, err)
-	must(t, f.store.SetGitHubRunnerID(ctx, "pool-a", 9))
+	must(t, f.store.RegisterRunner(ctx, claimed[0], 9, t0))
 	_, err = f.agents.RevokeAgent(ctx, connect.NewRequest(&freelanev1.RevokeAgentRequest{Id: agent.ID}))
 	must(t, err)
 	if len(f.github.removed) != 1 || f.github.removed[0] != 9 {
