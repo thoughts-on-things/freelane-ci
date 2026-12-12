@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.11.0...v0.12.0) (2026-12-12)
+
+
+### Features
+
+* **web:** redesign the control plane around an interactive runner rack ([#61](https://github.com/thoughts-on-things/freelane-ci/issues/61)) ([7ff66cc](https://github.com/thoughts-on-things/freelane-ci/commit/7ff66cc13419748938f9c0860d3b11b25592a564))
+
 ## [0.11.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.10.0...v0.11.0) (2026-12-11)
 
 
