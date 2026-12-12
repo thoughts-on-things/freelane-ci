@@ -1,14 +1,30 @@
-// Adding a machine: pick its labels, name and size it, run one command on it, watch it connect.
+// Adding a machine: your own computer with one command, or a server: pick its labels, name and
+// size it, run one command on it. Either way, watch it connect.
 
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ConnectError } from "@connectrpc/connect";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { agentsClient } from "../api";
-import { agentCommand, clock, count, poolArch, poolResources } from "../fleet/derive";
+import {
+  agentCommand,
+  clock,
+  count,
+  installCommands,
+  poolArch,
+  poolResources,
+} from "../fleet/derive";
+import type { GetAgentSetupResponse } from "../gen/freelane/v1/console_pb";
 import { useLive } from "../live";
 import { Button, buttonClass, inputClass } from "../ui/atoms";
 import { Sheet } from "../ui/Modal";
+import { Segmented } from "../ui/Segmented";
 import { bladeLimit, Chassis } from "./Chassis";
+
+const workstationDocs =
+  "https://github.com/thoughts-on-things/freelane-ci/blob/main/docs/workstations.md";
+
+const kinds = ["This computer", "A server"] as const;
+type Kind = (typeof kinds)[number];
 
 // The control plane checks names too; this only explains the rule early.
 const agentName = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -23,10 +39,157 @@ export function AddMachine({
   pool?: string;
   onClose: () => void;
 }) {
+  const { session } = useLive();
+  const offered = kinds.filter((k) =>
+    k === "A server" ? session?.admin : session?.addWorkstations,
+  );
+  const [kind, setKind] = useState<Kind>(
+    pool || !session?.addWorkstations ? "A server" : "This computer",
+  );
+  return (
+    <Sheet
+      onClose={onClose}
+      title="Add a machine"
+      description={
+        kind === "This computer"
+          ? "Run your own jobs on a computer of yours, each in a fresh container or VM."
+          : "Run the Freelane agent on a Linux host with Docker. The agent connects outbound."
+      }
+    >
+      {offered.length > 1 && (
+        <Segmented label="Kind of machine" options={offered} value={kind} onChange={setKind} />
+      )}
+      {kind === "This computer" ? <ComputerSetup /> : <ServerSetup pool={pool} />}
+    </Sheet>
+  );
+}
+
+const systems = ["macOS or Linux", "Windows"] as const;
+
+// ComputerSetup gives the one command that makes a computer a workstation, and
+// watches for it to connect.
+function ComputerSetup() {
+  const { fleet, session } = useLive();
+  const [setup, setSetup] = useState<GetAgentSetupResponse>();
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [system, setSystem] = useState<(typeof systems)[number]>(() =>
+    navigator.userAgent.includes("Windows") ? "Windows" : "macOS or Linux",
+  );
+  // Machines already here when the sheet opened; a new one of yours is this computer.
+  const [known] = useState(() => new Set(fleet.agents.map((a) => a.id)));
+  useEffect(() => {
+    agentsClient.getAgentSetup({}).then(setSetup, (e) => setError(ConnectError.from(e).rawMessage));
+  }, []);
+  const login = session?.login.toLowerCase();
+  const joined = fleet.agents.find(
+    (a) => !known.has(a.id) && a.online && a.owner.toLowerCase() === login,
+  );
+
+  if (!setup) {
+    return error ? (
+      <p role="alert" className="text-[13px] text-attn">
+        {error}
+      </p>
+    ) : (
+      <p className="text-[13px] text-dim">Loading…</p>
+    );
+  }
+  if (!setup.serverUrl) {
+    return (
+      <p className="text-[13px] text-attn">
+        Computers need the address to connect to: an admin sets FREELANE_AGENT_URL on the control
+        plane.
+      </p>
+    );
+  }
+  const commands = installCommands(setup.serverUrl);
+  const command = !setup.downloads
+    ? `freelane-agent up ${setup.serverUrl}`
+    : system === "Windows"
+      ? commands.windows
+      : commands.unix;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+      setError("");
+    } catch {
+      setError("Clipboard unavailable. Select the command and copy it manually.");
+    }
+  }
+
+  return (
+    <section aria-label="Connect your computer" className="flex flex-col gap-5">
+      {setup.downloads && (
+        <Segmented
+          label="Your computer's system"
+          options={systems}
+          value={system}
+          onChange={(next) => {
+            setSystem(next);
+            setCopied(false);
+          }}
+        />
+      )}
+      <ol className="flex list-decimal flex-col gap-4 pl-5 text-[13px] text-dim marker:text-faint">
+        <li>
+          <p className="text-ink">
+            {!setup.downloads
+              ? "Build freelane-agent from source, since this control plane serves no downloads, then run:"
+              : system === "Windows"
+                ? "Run this in PowerShell, opened with Run as administrator:"
+                : "Run this in a terminal on the computer:"}
+          </p>
+          <pre className="num mt-2 overflow-x-auto rounded-md border border-line bg-ground p-4 text-[12px] leading-6 text-ink">
+            {command}
+          </pre>
+          <Button look="primary" onClick={copy}>
+            {copied ? "Copied" : "Copy command"}
+          </Button>
+        </li>
+        <li>
+          <p className="text-ink">Approve it here.</p>
+          It opens this dashboard with a code. Approve it if the code matches the one in your
+          terminal.
+        </li>
+        <li>
+          <p className="text-ink">It sets up what it can run.</p>
+          Linux jobs in containers with Docker, macOS jobs in fresh Tart VMs on Apple silicon, and
+          Windows jobs in Hyper-V VMs.
+        </li>
+      </ol>
+      <p className="text-[13px] text-dim">
+        It runs only your jobs, and you can pause it any time.{" "}
+        <a
+          className="text-run hover:underline"
+          href={workstationDocs}
+          target="_blank"
+          rel="noreferrer"
+        >
+          How it works
+        </a>
+      </p>
+      <p role="status" className={`border-line border-t pt-4 ${joined ? "text-ok" : "text-dim"}`}>
+        {joined ? `${joined.name} is connected` : "Waiting for your computer to connect…"}
+      </p>
+      {error && (
+        <p role="alert" className="text-[13px] text-attn">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ServerSetup({ pool }: { pool?: string }) {
   const { fleet } = useLive();
+  // Servers run shared labels; a workstation's labels are its owner's alone.
+  const shared = fleet.pools.filter((p) => !p.owner);
   // The app mounts the sheet afresh each time it opens, so it starts empty.
   const [picked, setPicked] = useState<string[]>(() =>
-    pool ? [pool] : fleet.pools.slice(0, 1).map((p) => p.name),
+    pool ? [pool] : shared.slice(0, 1).map((p) => p.name),
   );
   const [name, setName] = useState("");
   const [size, setSize] = useState("2");
@@ -102,11 +265,7 @@ export function AddMachine({
   }
 
   return (
-    <Sheet
-      onClose={onClose}
-      title="Add a machine"
-      description="Run the Freelane agent on a Linux host with Docker. The agent connects outbound."
-    >
+    <>
       <div className="card flex items-center gap-4 px-5 py-3">
         <div className="w-[30%] max-w-[114px] shrink-0">
           <Chassis
@@ -198,7 +357,7 @@ export function AddMachine({
             <fieldset className="min-w-0">
               <legend className="mb-2 text-[13px] text-dim">Labels</legend>
               <div className="card divide-y divide-line">
-                {fleet.pools.map((p) => (
+                {shared.map((p) => (
                   <label
                     key={p.name}
                     className="flex cursor-pointer items-center gap-3 px-4 py-3 text-[13px] hover:bg-ink/3 has-disabled:cursor-not-allowed has-disabled:opacity-50"
@@ -217,7 +376,7 @@ export function AddMachine({
                     </span>
                   </label>
                 ))}
-                {!fleet.pools.length && (
+                {!shared.length && (
                   <p className="p-4 text-dim">Define a label in pools.yaml first.</p>
                 )}
               </div>
@@ -226,11 +385,7 @@ export function AddMachine({
               </p>
             </fieldset>
             <div className="flex justify-end border-line border-t pt-5">
-              <button
-                type="submit"
-                disabled={!fleet.pools.length}
-                className={buttonClass("primary")}
-              >
+              <button type="submit" disabled={!shared.length} className={buttonClass("primary")}>
                 {busy ? "Creating…" : "Create its command"}
               </button>
             </div>
@@ -242,7 +397,7 @@ export function AddMachine({
           {error}
         </p>
       )}
-    </Sheet>
+    </>
   );
 }
 

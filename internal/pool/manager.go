@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/actions/scaleset/listener"
@@ -52,17 +53,50 @@ func NewManager(s *store.Store, gh GitHub, holder string, timing Timing, now fun
 	return &Manager{store: s, github: gh, holder: holder, timing: timing, now: now, logger: logger}
 }
 
-// Run serves the named pools until ctx ends.
-func (m *Manager) Run(ctx context.Context, pools []string) {
-	done := make(chan struct{})
-	for _, name := range pools {
-		go func() {
-			m.compete(ctx, name)
-			done <- struct{}{}
-		}()
-	}
-	for range pools {
-		<-done
+// Run serves every pool in the store until ctx ends. Workstation pools come
+// and go as owners add and remove machines, so it competes for new pools as
+// they appear and stops listening to removed ones.
+func (m *Manager) Run(ctx context.Context) {
+	changed, stop := m.store.SubscribeFleet()
+	defer stop()
+	tick := time.NewTicker(m.timing.Converge)
+	defer tick.Stop()
+	var running sync.WaitGroup
+	defer running.Wait()
+	serving := map[string]context.CancelFunc{}
+	defer func() {
+		for _, cancel := range serving {
+			cancel()
+		}
+	}()
+	for {
+		pools, err := m.store.ListPools(ctx)
+		if err != nil && ctx.Err() == nil {
+			m.logger.Error("listing pools", "error", err)
+		}
+		if err == nil {
+			want := map[string]bool{}
+			for _, p := range pools {
+				want[p.Name] = true
+				if serving[p.Name] == nil {
+					poolCtx, cancel := context.WithCancel(ctx)
+					serving[p.Name] = cancel
+					running.Go(func() { m.compete(poolCtx, p.Name) })
+				}
+			}
+			for name, cancel := range serving {
+				if !want[name] {
+					cancel()
+					delete(serving, name)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+		case <-tick.C:
+		}
 	}
 }
 

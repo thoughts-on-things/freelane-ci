@@ -1,5 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { busyFleet, firstRunFleet, refuseSignIn, serveFleet, serveUnary, signIn } from "./fleet";
+import {
+  busyFleet,
+  firstRunFleet,
+  refuseSignIn,
+  serveFleet,
+  serveUnary,
+  signIn,
+  workstationFleet,
+} from "./fleet";
 
 const job = (id: string, name: string, finishedAt: string) => ({
   id,
@@ -417,4 +425,70 @@ test("setup checks the selected label even if another machine is online", async 
   await page.getByRole("combobox", { name: "Workflow label" }).selectOption("arm");
   await steps.getByRole("button", { name: "Add a machine" }).click();
   await expect(page.getByRole("checkbox", { name: /arm/ })).toBeChecked();
+});
+
+test("a member adds their own computer with one command", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await signIn(page, false, true);
+  await serveUnary(page, "AgentsService/GetAgentSetup", {
+    serverUrl: "https://agents.example.com",
+    downloads: true,
+    workstations: true,
+  });
+  await page.goto("/machines");
+  await page.getByRole("button", { name: "Add machine" }).click();
+  const sheet = page.getByRole("dialog", { name: "Add a machine" });
+  await expect(sheet.getByRole("group", { name: "Kind of machine" })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "macOS or Linux" }).click();
+  await expect(sheet).toContainText("curl -fsSL https://agents.example.com/agent/install.sh | sh");
+  await sheet.getByRole("button", { name: "Windows" }).click();
+  await expect(sheet).toContainText("irm https://agents.example.com/agent/install.ps1 | iex");
+  await expect(sheet.getByRole("status")).toHaveText("Waiting for your computer to connect…");
+});
+
+test("approving a computer's code makes it your workstation", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await signIn(page, false, true);
+  await serveUnary(page, "AgentsService/GetDeviceLogin", {
+    host: "octobook",
+    os: "darwin",
+    arch: "arm64",
+    ip: "203.0.113.7",
+    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+  });
+  let approved = "";
+  await page.route("**/freelane.v1.AgentsService/ApproveDeviceLogin", (route) => {
+    approved = route.request().postData() ?? "";
+    return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/device?code=BCDF-GHJK");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Make octobook your workstation?",
+  );
+  await expect(page.getByRole("main")).toContainText("macOS · arm64");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("octobook is your workstation");
+  expect(JSON.parse(approved)).toEqual({ userCode: "BCDF-GHJK" });
+});
+
+test("a workstation says why it waits and its owner can pause it", async ({ page }) => {
+  await serveFleet(page, workstationFleet());
+  await signIn(page, false);
+  let paused: { id?: string; until?: string } = {};
+  await page.route("**/freelane.v1.AgentsService/PauseAgent", (route) => {
+    paused = JSON.parse(route.request().postData() ?? "{}");
+    return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/machines");
+  const laptop = page
+    .getByRole("region", { name: "Workstations" })
+    .getByRole("article", { name: "octobook" });
+  await expect(laptop).toContainText("On battery · takes jobs once plugged in");
+  await expect(page.getByRole("region", { name: "Labels" })).not.toContainText(
+    "mona-macos26-arm64",
+  );
+  await expect(page.getByRole("button", { name: "Remove pi" })).toHaveCount(0);
+  await laptop.getByRole("button", { name: "Pause 1 hour" }).click();
+  await expect.poll(() => paused.id).toBe("w1");
+  expect(Date.parse(paused.until ?? "")).toBeGreaterThan(Date.now() + 3_500_000);
 });

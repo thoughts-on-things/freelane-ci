@@ -135,6 +135,7 @@ function selfHostedSkipReason(provider, job, context = {}) {
   if (context.repositoryPrivate === false && !provider.allow_public) return "public repository";
   if (context.forkPullRequest) return "pull request from a fork";
   if (job.needs_docker) return "job needs Docker";
+  if (provider.workstations) return workstationSkipReason(provider, job);
   if (provider.os && provider.os !== job.os) return `pool serves ${provider.os}`;
   const poolArch = archFor(provider.os, provider.arch);
   if (poolArch !== archFor(job.os, job.arch)) return `pool serves ${poolArch}`;
@@ -147,9 +148,26 @@ function selfHostedSlots(provider) {
   const free = provider.free_slots ?? provider.max_concurrency ?? 1;
   return free + (provider.max_queue ?? 0);
 }
+function workstationFor(provider, job) {
+  return platformOffers(provider, job).find((offer) => offer.free_slots + (provider.max_queue ?? 0) > 0);
+}
+function platformOffers(provider, job) {
+  const arch = archFor(job.os, job.arch);
+  return (provider.workstation_offers ?? []).filter(
+    (offer) => offer.os === job.os && offer.arch === arch && (job.os_version === void 0 || offer.os_version === job.os_version)
+  );
+}
+function workstationSkipReason(provider, job) {
+  if (!provider.workstation_offers?.length) return "none of your workstations is online and free to take jobs";
+  if (!platformOffers(provider, job).length) {
+    return `none of your workstations runs ${job.os}${job.os_version ? ` ${job.os_version}` : ""} on ${archFor(job.os, job.arch)}`;
+  }
+  return workstationFor(provider, job) ? void 0 : "your workstations are busy";
+}
 function selfHostedRunner(providerId, provider, job, context) {
-  const labels = selfHostedLabels(provider);
-  if (!labels.length || selfHostedSkipReason(provider, job, context)) return void 0;
+  if (selfHostedSkipReason(provider, job, context)) return void 0;
+  const labels = provider.workstations ? [workstationFor(provider, job).pool] : selfHostedLabels(provider);
+  if (!labels.length) return void 0;
   return {
     provider: providerId,
     runner: labels,
@@ -158,7 +176,12 @@ function selfHostedRunner(providerId, provider, job, context) {
     quotaUnit: "unlimited"
   };
 }
-function consumeSelfHostedSlot(provider) {
+function consumeSelfHostedSlot(provider, runner) {
+  if (provider.workstations) {
+    const pool = Array.isArray(runner) ? runner[0] : runner;
+    provider.workstation_offers = provider.workstation_offers?.map((offer) => offer.pool === pool ? { ...offer, free_slots: offer.free_slots - 1 } : offer);
+    return;
+  }
   provider.free_slots = (provider.free_slots ?? provider.max_concurrency ?? 1) - 1;
 }
 async function applySelfHostedCapacity(config, options) {
@@ -170,6 +193,11 @@ async function applySelfHostedCapacity(config, options) {
   let activeJobs;
   const providers2 = { ...config.providers };
   for (const [id, provider] of entries) {
+    if (provider.workstations) {
+      const rerunByOther = options.triggeringActor !== void 0 && options.actor !== void 0 && options.triggeringActor.toLowerCase() !== options.actor.toLowerCase();
+      providers2[id] = { ...provider, workstation_offers: rerunByOther ? [] : await freelaneWorkstations(provider, options, fetchImpl) };
+      continue;
+    }
     if (provider.freelane_url) {
       providers2[id] = { ...provider, free_slots: await freelaneCapacity(provider, options, fetchImpl) };
       continue;
@@ -205,22 +233,44 @@ function freelanePool(provider) {
 async function freelaneCapacity(provider, options, fetchImpl) {
   const pool = freelanePool(provider);
   if (!pool) throw new Error("a Freelane pool needs pool, or a single label naming it");
-  if (!options.idToken) throw new Error("reading a Freelane pool's capacity needs the workflow permission id-token: write");
+  const body = await callFreelane(provider, options, fetchImpl, "GetCapacity", { pool }, `pool ${pool}`);
+  const free = body.freeSlots ?? 0;
+  if (typeof free !== "number") throw new Error(`Freelane at ${provider.freelane_url} sent a malformed capacity`);
+  return free;
+}
+var GOARCH = { amd64: "x64", arm64: "arm64" };
+async function freelaneWorkstations(provider, options, fetchImpl) {
+  const body = await callFreelane(provider, options, fetchImpl, "ListWorkstations", {}, "workstations");
+  const offers = Array.isArray(body.offers) ? body.offers : [];
+  return offers.flatMap((offer) => {
+    if (!isRecord(offer) || typeof offer.pool !== "string" || !["linux", "macos", "windows"].includes(String(offer.os))) return [];
+    const arch = GOARCH[String(offer.arch)];
+    if (!arch) return [];
+    const version = typeof offer.osVersion === "string" && offer.osVersion ? offer.osVersion : void 0;
+    return [{
+      pool: offer.pool,
+      os: offer.os,
+      arch,
+      ...version ? { os_version: version } : {},
+      free_slots: typeof offer.freeSlots === "number" ? offer.freeSlots : 0
+    }];
+  });
+}
+async function callFreelane(provider, options, fetchImpl, method, request, what) {
+  if (!options.idToken) throw new Error(`reading Freelane ${what} needs the workflow permission id-token: write`);
   const origin = new URL(provider.freelane_url ?? "").origin;
   const token = await options.idToken(origin);
-  const response = await fetchImpl(`${origin}/freelane.v1.CapacityService/GetCapacity`, {
+  const response = await fetchImpl(`${origin}/freelane.v1.CapacityService/${method}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
-    body: JSON.stringify({ pool })
+    body: JSON.stringify(request)
   });
   const body = await response.json().catch(() => void 0);
   if (!response.ok) {
     const message = isRecord(body) && typeof body.message === "string" ? body.message : response.statusText;
-    throw new Error(`Freelane at ${origin} refused pool ${pool}: ${response.status} ${message}`);
+    throw new Error(`Freelane at ${origin} refused ${what}: ${response.status} ${message}`);
   }
-  const free = isRecord(body) ? body.freeSlots ?? 0 : 0;
-  if (typeof free !== "number") throw new Error(`Freelane at ${origin} sent a malformed capacity`);
-  return free;
+  return isRecord(body) ? body : {};
 }
 function withoutRunnerState(config) {
   return {
@@ -530,7 +580,10 @@ function validateProvider(path, id, provider) {
   if (provider.kind !== void 0 && provider.kind !== "self_hosted") {
     throw new Error(`${path}: providers.${id}.kind must be self_hosted`);
   }
-  if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
+  if (provider.workstations !== void 0 && (provider.kind !== "self_hosted" || provider.freelane_url === void 0)) {
+    throw new Error(`${path}: providers.${id}.workstations needs kind: self_hosted and freelane_url`);
+  }
+  if (provider.kind === "self_hosted" && !provider.workstations && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
     throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
   }
   validateOsVersion(path, `providers.${id}`, provider.os_version);
@@ -617,6 +670,7 @@ function resolveFreelane(config, jobId, context = {}) {
 }
 function selectedReason(config, candidate) {
   const id = candidate.option.provider;
+  if (config.providers[id]?.workstations) return `selected ${id}: your own computer is free`;
   if (isSelfHosted(config.providers[id])) return `selected self-hosted ${id} with a free runner`;
   return `selected ${id} within configured free quota`;
 }
@@ -624,7 +678,7 @@ function skippedSelfHosted(config, providerIds, job, context) {
   const notes = providerIds.flatMap((id) => {
     const provider = config.providers[id];
     if (!provider || provider.enabled === false || !isSelfHosted(provider)) return [];
-    const reason = selfHostedLabels(provider).length ? selfHostedSkipReason(provider, job, context) : "no labels configured";
+    const reason = selfHostedLabels(provider).length || provider.workstations ? selfHostedSkipReason(provider, job, context) : "no labels configured";
     return reason ? [`${id} skipped: ${reason}`] : [];
   });
   return notes.length ? ` (${notes.join("; ")})` : "";
@@ -712,7 +766,7 @@ function generateGitHubActionsWorkflow(config, options = {}) {
     "",
     "permissions:",
     "  contents: read",
-    "  actions: read",
+    ...routerPermissions(config).map((need) => `  ${need}`),
     "",
     "jobs:",
     "  freelane:",
@@ -870,7 +924,7 @@ function migrateGitHubActionsWorkflowContent(config, raw, options = {}) {
     };
   }
   const routedAliasList = aliases.filter((alias) => routedAliases.has(alias.alias));
-  addPermissionsEdit(document, raw, edits, newline);
+  addPermissionsEdit(document, raw, edits, newline, routerPermissions(config));
   const router = routerJobYaml(config, routedAliasList, configPath, options.uses, newline);
   const existingRouter = findMapPair(jobsNode, "freelane");
   const existingRouterKeyRange = sourceRange(existingRouter?.key);
@@ -932,17 +986,23 @@ function sourceRange(value) {
   if (!value || typeof value !== "object" || !("range" in value)) return void 0;
   return value.range;
 }
-function addPermissionsEdit(document, raw, edits, newline) {
+function routerPermissions(config) {
+  const needs = ["actions: read"];
+  if (Object.values(config.providers).some((provider) => provider.enabled !== false && provider.freelane_url)) needs.push("id-token: write");
+  return needs;
+}
+function addPermissionsEdit(document, raw, edits, newline, needs) {
   const permissions = document.get("permissions", true);
   if ((0, import_yaml2.isMap)(permissions)) {
-    if (findMapPair(permissions, "actions")) return;
+    const missing = needs.filter((need) => !findMapPair(permissions, need.split(":")[0]));
+    if (!missing.length) return;
     if (permissions.flow) {
       const range = sourceRange(permissions);
       if (!range) return;
       const close = raw.lastIndexOf("}", range[1]);
       let insert = close;
       while (insert > range[0] && /\s/.test(raw[insert - 1])) insert -= 1;
-      if (close >= range[0]) edits.push({ start: insert, end: insert, text: `${permissions.items.length ? ", " : ""}actions: read` });
+      if (close >= range[0]) edits.push({ start: insert, end: insert, text: `${permissions.items.length ? ", " : ""}${missing.join(", ")}` });
       return;
     }
     const last = permissions.items.at(-1);
@@ -952,7 +1012,7 @@ function addPermissionsEdit(document, raw, edits, newline) {
     const end = valueRange[2] ?? valueRange[1];
     const start2 = lineStart(raw, keyRange[0]);
     const indent = raw.slice(start2, keyRange[0]);
-    edits.push({ start: end, end, text: `${indent}actions: read${newline}` });
+    edits.push({ start: end, end, text: missing.map((need) => `${indent}${need}${newline}`).join("") });
     return;
   }
   if (permissions !== void 0) return;
@@ -965,7 +1025,7 @@ function addPermissionsEdit(document, raw, edits, newline) {
   edits.push({
     start,
     end: start,
-    text: `permissions:${newline}  contents: read${newline}  actions: read${newline}${newline}`
+    text: `permissions:${newline}  contents: read${newline}${needs.map((need) => `  ${need}${newline}`).join("")}${newline}`
   });
 }
 function applyTextEdits(raw, edits) {
@@ -1326,7 +1386,7 @@ function planFreelane(config, jobIds = Object.keys(config.jobs), context = {}) {
       remaining: remainingAfter(decision2.available, decision2.quotaBurn)
     };
     const provider = working.providers[decision2.provider];
-    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider);
+    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider, decision2.runner);
     else consumeQuota(provider, decision2.quotaUnit, decision2.quotaBurn);
     return planned;
   });
@@ -1446,7 +1506,10 @@ function setupGitHubActions(options) {
   }
   const providers2 = normalizeProviders(options.providers);
   const discovered = options.workflows.map((workflow) => discoverWorkflow((0, import_node_path5.resolve)(cwd, workflow)));
-  const config = buildDiscoveredConfig(discovered, providers2, githubMinutesFor(options));
+  if (options.workstations !== void 0 && !/^https:\/\/[^/]+\/?$/.test(options.workstations)) {
+    throw new Error("--workstations must be your Freelane's https address, such as https://ci.example.com");
+  }
+  const config = buildDiscoveredConfig(discovered, providers2, githubMinutesFor(options), options.workstations);
   const migrations = discovered.map((workflow) => {
     const jobMap = Object.fromEntries(workflow.jobs.map((job) => [job.id, configKey(workflow.path, job.id, discovered)]));
     const migration = migrateGitHubActionsWorkflowContent(config, workflow.raw, {
@@ -1493,10 +1556,15 @@ function discoverWorkflow(path) {
   }
   return { path, raw, jobs, skipped };
 }
-function buildDiscoveredConfig(workflows, providerIds, githubMinutes) {
+function buildDiscoveredConfig(workflows, hostedIds, githubMinutes, workstations) {
   const providers2 = {};
-  for (const provider of providerIds) {
+  for (const provider of hostedIds) {
     providers2[provider] = provider === "blacksmith" ? { enabled: true, free_minutes_per_month: 3e3 } : githubMinutes === void 0 ? { enabled: true } : { enabled: true, free_minutes_per_month: githubMinutes };
+  }
+  const providerIds = [...hostedIds];
+  if (workstations !== void 0) {
+    providers2.workstations = { kind: "self_hosted", workstations: true, freelane_url: workstations.replace(/\/$/, "") };
+    providerIds.push("workstations");
   }
   const jobs = {};
   for (const workflow of workflows) {
@@ -1509,7 +1577,7 @@ function buildDiscoveredConfig(workflows, providerIds, githubMinutes) {
     version: 1,
     defaults: {
       paid: "avoid",
-      fallback: { mode: "pre_schedule", providers: paidFallbackProviders(providerIds) }
+      fallback: { mode: "pre_schedule", providers: paidFallbackProviders(hostedIds) }
     },
     providers: providers2,
     jobs
@@ -1742,6 +1810,10 @@ var freelane_schema_default = {
           type: "string",
           pattern: "^[a-z0-9][a-z0-9-]{0,39}$"
         },
+        workstations: {
+          description: "Self-hosted: route to the workflow actor's own computers that the Freelane at freelane_url lists, each job to one that runs its platform. Needs no labels.",
+          type: "boolean"
+        },
         max_queue: {
           description: "Self-hosted: jobs allowed to wait for a busy runner before falling through.",
           type: "integer",
@@ -1775,8 +1847,15 @@ var freelane_schema_default = {
           },
           {
             required: ["runner"]
+          },
+          {
+            required: ["workstations"],
+            properties: { workstations: { const: true } }
           }
         ]
+      },
+      dependentRequired: {
+        workstations: ["kind", "freelane_url"]
       }
     },
     job: {

@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"archive/tar"
 	"context"
 	"encoding/json"
 	"io"
@@ -11,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/thoughts-on-things/freelane-ci/internal/engine"
 )
 
 type call struct {
@@ -81,6 +84,47 @@ func TestStartCreatesAutoRemovedLabelledContainer(t *testing.T) {
 	h := body.HostConfig
 	if !h.AutoRemove || h.NetworkMode != "runners" || h.NanoCpus != 2_000_000_000 || h.Memory != 3<<30 || h.Privileged || !slices.Equal(h.CapDrop, []string{"NET_RAW"}) {
 		t.Fatalf("host config = %+v", h)
+	}
+}
+
+// A workstation's container gets the owner hook before it starts, at a path
+// the runner is told about and the job can't write.
+func TestStartInstallsTheOwnerHook(t *testing.T) {
+	backend, calls := fakeEngine(t, map[string]string{
+		"POST /containers/create":                `201 {"Id":"abc"}`,
+		"PUT /containers/linux-abcd2345/archive": `200 `,
+		"POST /containers/linux-abcd2345/start":  `204 `,
+	})
+	r := runner
+	r.Owner = "octocat"
+	if err := backend.Start(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 3 || (*calls)[1].method != http.MethodPut || (*calls)[1].query != "path=%2F" {
+		t.Fatalf("calls = %+v, want create, archive at /, start", *calls)
+	}
+	if !strings.Contains((*calls)[0].body, `"ACTIONS_RUNNER_HOOK_JOB_STARTED=/freelane/owner-check.sh"`) {
+		t.Fatalf("create = %s, want the hook variable", (*calls)[0].body)
+	}
+	files := map[string]string{}
+	archive := tar.NewReader(strings.NewReader((*calls)[1].body))
+	for {
+		header, err := archive.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(archive)
+		files[header.Name] = string(body)
+	}
+	if !strings.Contains(files["freelane/owner-check.sh"], "owner='octocat'") {
+		t.Fatalf("archive = %v, want the hook for octocat", files)
+	}
+	r.Owner = "o'brien"
+	if err := backend.Start(t.Context(), r); err == nil || !strings.Contains(err.Error(), "not a GitHub login") {
+		t.Fatalf("bad owner: %v", err)
 	}
 }
 
@@ -239,7 +283,7 @@ func TestListReturnsThisAgentsContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Container{{Name: "linux-abcd2345", Pool: "linux", Addr: "172.20.0.3"}, {Name: "linux-efgh6789", Pool: "linux"}}
+	want := []engine.Container{{Name: "linux-abcd2345", Pool: "linux", Addr: "172.20.0.3"}, {Name: "linux-efgh6789", Pool: "linux"}}
 	if !slices.Equal(containers, want) {
 		t.Fatalf("containers = %+v, want %+v", containers, want)
 	}
@@ -252,4 +296,4 @@ func TestListReturnsThisAgentsContainers(t *testing.T) {
 // ours answers an inspect of a container this agent started.
 const ours = `200 {"Config":{"Labels":{"dev.freelane.agent":"agent-7"}}}`
 
-var runner = Runner{Name: "linux-abcd2345", Pool: "linux", Image: "runner:1", JITConfig: "secret", NanoCPUs: 2_000_000_000, Memory: 3 << 30}
+var runner = engine.Runner{Name: "linux-abcd2345", Pool: "linux", Image: "runner:1", JITConfig: "secret", NanoCPUs: 2_000_000_000, Memory: 3 << 30}

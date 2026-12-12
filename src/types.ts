@@ -53,6 +53,8 @@ export interface ProviderConfig {
   freelane_url?: string;
   /** Self-hosted: the Freelane pool's name. Defaults to the provider's single label. */
   pool?: string;
+  /** Self-hosted: route to the workflow actor's own computers that the Freelane at freelane_url lists. Needs no labels. */
+  workstations?: boolean;
   /** Self-hosted: jobs allowed to wait for a busy runner before falling through. */
   max_queue?: number;
   /** Self-hosted: route here only with live runner state (runners_token), so a pool that's down or not set up is never picked. */
@@ -61,6 +63,18 @@ export interface ProviderConfig {
   allow_public?: boolean;
   /** Self-hosted runtime state: free runner slots, set by live capacity sync. */
   free_slots?: number;
+  /** Workstations runtime state: what the actor's computers offer, set by live capacity sync. */
+  workstation_offers?: WorkstationOffer[];
+}
+
+/** A platform the workflow actor's own computers run, and its free slots. */
+export interface WorkstationOffer {
+  /** The pool, which is also the runs-on label. */
+  pool: string;
+  os: RunnerOs;
+  arch: RunnerArch;
+  os_version?: string;
+  free_slots: number;
 }
 
 export interface JobConfig {

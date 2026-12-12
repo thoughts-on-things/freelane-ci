@@ -100,6 +100,33 @@ the web service's addresses.
 Cost: a busy fleet's 24-hour timeline can hit the 5000-job cap and show only
 the latest jobs.
 
+## Workstations
+
+- A person's computer connects with `freelane-agent up`: a device login the
+  owner approves in the dashboard ties it to their GitHub login, so
+  workstations need GitHub sign-in. Any org member may connect one unless the
+  pools file says `enroll: admins`.
+- The control plane makes a pool per owner, OS and version, and architecture
+  (`octocat-macos26-arm64`) as machines report what they run, and prunes it
+  when none does. Each pool is a scale set like any other.
+- Only the owner's jobs: the router asks for the OIDC actor's workstations,
+  and a job-started hook in every guest checks actor and triggering actor. The
+  hook is the enforcement; the router only avoids queuing jobs the hook would
+  fail.
+- One guest per job: Docker containers for Linux, Tart VM clones for macOS
+  and Hyper-V VMs on differencing disks for Windows, behind one engine
+  interface. VM guests download the runner release pinned in
+  `internal/runnerkit`, checked against its SHA-256.
+- The agent reports why a machine is away (on battery, in use); pauses are
+  stored on the server, so the dashboard and CLI agree. The router counts only
+  machines that take jobs now.
+- The control plane image serves the agent binaries and install scripts, so
+  a computer installs the version that matches its control plane.
+
+Cost: no Actions cache on workstations; Windows can't detect use; the runner
+release is pinned in two places (`runnerkit` and the runner image) and must be
+bumped together.
+
 ## Actions cache
 
 - Jobs use the cache with no workflow changes: the runner entrypoint renames

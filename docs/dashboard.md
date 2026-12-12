@@ -12,7 +12,7 @@ runner a slot starts for one job.
 | Screen | Question it answers |
 | --- | --- |
 | Now | Does anything need me? See problems and fixes, inspect the live fleet, follow jobs by label and check the slot timeline over 30 minutes, 6 hours or 24 hours. Before the first job, Now shows the remaining setup steps. |
-| Machines | Is there enough room? Each label with its limits, each machine with its slots and how busy it was. Admins add and remove machines here. |
+| Machines | Is there enough room? Each label with its limits, each machine with its slots and how busy it was. Admins add and remove machines here, and members add their own computers as [workstations](workstations.md), then pause or resume them. |
 | Job | Did this job wait on Freelane or on itself? Its time split into queued on GitHub, waiting for a machine and running, with a link to its run on GitHub. |
 | Access (admins) | Who signed in, and who changed which machines run jobs? The audit log, and signing everyone out. |
 
@@ -42,7 +42,10 @@ for an online machine with the required architecture.
 command for the new machine, with the labels and slots picked, then waits for
 it to connect. The command names the agent image of the control plane's
 version and the address in `FREELANE_AGENT_URL`; without them it leaves
-placeholders to fill in.
+placeholders to fill in. Under **This computer**, it gives a member the one
+command that installs `freelane-agent` and connects their computer as a
+[workstation](workstations.md); the computer then opens `/device` with a code
+for them to approve.
 
 ## Problems
 
@@ -52,7 +55,8 @@ placeholders to fill in.
 | **No machine can run a label's jobs:** no online machine of its architecture serves it. | Add a machine for the label. |
 | **Machines for a label are full:** jobs wait and every slot serving it is busy. | Add a machine, or raise `FREELANE_SLOTS` on one. |
 | **A job is slow to start:** it has waited two minutes with room for it. | Usually an image pull or an overloaded Docker host; check the machine. |
-| **A machine is offline**, or hasn't connected since it was added. | Check the machine, or remove it if it's gone. |
+| **A machine is offline**, or hasn't connected since it was added. | Check the machine, or remove it if it's gone. Workstations sleep and travel, so this never shows for them. |
+| **A workstation is away:** its owner's jobs wait while it's asleep, paused, on battery or in use. | Wait for it, or cancel and re-run the jobs to send them elsewhere. |
 | **GitHub isn't sending a label's jobs:** no control plane replica holds its listener. | Check that a server is running, and its logs for why the listener failed. |
 
 Everything works from the keyboard. `?` lists the shortcuts: `g n`, `g m` and

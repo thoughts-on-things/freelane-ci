@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { planFreelane } from "../src/plan";
 import { resolveFreelane } from "../src/resolve";
 import { applySelfHostedCapacity, routeContextFromEvent, withoutRunnerState } from "../src/self-hosted";
-import type { FreelaneConfig, ProviderConfig, RouteContext } from "../src/types";
+import type { FreelaneConfig, ProviderConfig, RouteContext, WorkstationOffer } from "../src/types";
 
 const privateRepo: RouteContext = { repositoryPrivate: true, forkPullRequest: false };
 const labels = ["self-hosted", "linux", "x64", "freelane-homelab"];
@@ -224,6 +224,105 @@ describe("applySelfHostedCapacity", () => {
     });
 
     expect(next.providers.homelab.free_slots).toBe(1);
+  });
+});
+
+describe("workstations", () => {
+  const mac = { pool: "octocat-macos26-arm64", os: "macos", arch: "arm64", os_version: "26", free_slots: 1 } as const;
+  const linux = { pool: "octocat-linux-arm64", os: "linux", arch: "arm64", free_slots: 2 } as const;
+
+  function workstations(offers: WorkstationOffer[] = [mac, linux]): FreelaneConfig {
+    return {
+      version: 1,
+      providers: {
+        github: { enabled: true, free_minutes_per_month: 0 },
+        workstations: { kind: "self_hosted", workstations: true, freelane_url: "https://ci.example.com", workstation_offers: offers }
+      },
+      jobs: {
+        ios: { os: "macos", os_version: "26", estimate_minutes: 10, providers: ["github", "workstations"] },
+        lint: { os: "linux", arch: "arm64", estimate_minutes: 1, providers: ["github", "workstations"] },
+        windows: { os: "windows", estimate_minutes: 1, providers: ["github", "workstations"] }
+      }
+    };
+  }
+
+  it("sends a job to the actor's computer that runs its platform once free minutes run out", () => {
+    const decision = resolveFreelane(workstations(), "ios", privateRepo);
+    expect(decision.provider).toBe("workstations");
+    expect(decision.runner).toEqual(["octocat-macos26-arm64"]);
+    expect(decision.reason).toBe("selected workstations: your own computer is free");
+    expect(resolveFreelane(workstations(), "lint", privateRepo).runner).toEqual(["octocat-linux-arm64"]);
+  });
+
+  it.each([
+    ["no workstation is online", [], "ios", "none of your workstations is online"],
+    ["none runs the platform", [mac, linux], "windows", "none of your workstations runs windows on x64"],
+    ["none runs the version", [{ ...mac, os_version: "15" }], "ios", "none of your workstations runs macos 26 on arm64"],
+    ["it is busy", [{ ...mac, free_slots: 0 }], "ios", "your workstations are busy"]
+  ])("falls back when %s", (name, offers, job, reason) => {
+    const decision = resolveFreelane(workstations(offers as WorkstationOffer[]), job, privateRepo);
+    expect(decision.provider).toBe("github");
+    expect(decision.reason).toContain(`workstations skipped: ${reason}`);
+  });
+
+  it("never sends public repositories or fork pull requests there", () => {
+    expect(resolveFreelane(workstations(), "ios", { repositoryPrivate: false }).provider).toBe("github");
+    expect(resolveFreelane(workstations(), "ios", { repositoryPrivate: true, forkPullRequest: true }).provider).toBe("github");
+  });
+
+  it("takes a slot of the chosen computer for each planned job", () => {
+    const config = workstations();
+    config.jobs.ios2 = { ...config.jobs.ios };
+    const plan = planFreelane(config, ["ios", "ios2"], privateRepo);
+    expect(plan.decisions.map((decision) => decision.provider)).toEqual(["workstations", "github"]);
+  });
+
+  it("reads the actor's offers from the control plane", async () => {
+    const seen: Array<{ url: string; init?: unknown }> = [];
+    const next = await applySelfHostedCapacity(workstations([]), {
+      repo: "acme/app",
+      actor: "octocat",
+      triggeringActor: "OctoCat",
+      idToken: async () => "oidc",
+      fetchImpl: async (url, init) => {
+        seen.push({ url, init });
+        return {
+          ok: true, status: 200, statusText: "", json: async () => ({ offers: [
+            { pool: "octocat-macos26-arm64", os: "macos", arch: "arm64", osVersion: "26", freeSlots: 1 },
+            { pool: "octocat-linux-amd64", os: "linux", arch: "amd64" },
+            { pool: "odd", os: "beos", arch: "amd64", freeSlots: 1 }
+          ] })
+        };
+      }
+    });
+    expect(seen.map((call) => call.url)).toEqual(["https://ci.example.com/freelane.v1.CapacityService/ListWorkstations"]);
+    expect(next.providers.workstations.workstation_offers).toEqual([
+      mac,
+      { pool: "octocat-linux-amd64", os: "linux", arch: "x64", free_slots: 0 }
+    ]);
+  });
+
+  it("leaves the actor's computers out of a run someone else re-ran", async () => {
+    let calls = 0;
+    const next = await applySelfHostedCapacity(workstations([]), {
+      repo: "acme/app",
+      actor: "octocat",
+      triggeringActor: "hubot",
+      idToken: async () => "oidc",
+      fetchImpl: async () => {
+        calls += 1;
+        return { ok: true, status: 200, statusText: "", json: async () => ({}) };
+      }
+    });
+    expect(calls).toBe(0);
+    expect(next.providers.workstations.workstation_offers).toEqual([]);
+  });
+
+  it("needs a Freelane URL", () => {
+    const validate = new Ajv2020({ allErrors: true }).compile(JSON.parse(readFileSync("schemas/freelane.schema.json", "utf8")));
+    const base = { version: 1, jobs: { test: { os: "linux" } } };
+    expect(validate({ ...base, providers: { ws: { kind: "self_hosted", workstations: true, freelane_url: "https://ci.example.com" } } })).toBe(true);
+    expect(validate({ ...base, providers: { ws: { kind: "self_hosted", workstations: true } } })).toBe(false);
   });
 });
 

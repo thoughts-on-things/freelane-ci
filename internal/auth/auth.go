@@ -109,6 +109,14 @@ func callerOf(ctx context.Context) caller {
 // Login returns who signed in, inside a handler Require wraps.
 func Login(ctx context.Context) string { return callerOf(ctx).user.Login }
 
+// ClientAddr is the signed-in user's address, or empty when unknown.
+func ClientAddr(ctx context.Context) string {
+	if ip := callerOf(ctx).ip; ip.IsValid() {
+		return ip.String()
+	}
+	return ""
+}
+
 // IsAdmin reports whether the signed-in user is an admin.
 func IsAdmin(ctx context.Context) bool { return callerOf(ctx).user.Admin }
 

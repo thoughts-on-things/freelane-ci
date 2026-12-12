@@ -1,0 +1,30 @@
+$schema: ../schemas/freelane.schema.json
+version: 1
+
+# Free minutes first, then your own computer, then paid minutes only as a last resort.
+defaults:
+  paid: avoid
+  fallback:
+    providers: [github]
+
+providers:
+  github:
+    enabled: true
+    free_minutes_per_month: 3000
+
+  # Computers people connected with `freelane-agent up`. Each job goes to the workflow
+  # actor's own machine that runs its platform, while one is free.
+  workstations:
+    kind: self_hosted
+    workstations: true
+    freelane_url: https://ci.example.com
+
+jobs:
+  test-linux:
+    os: linux
+    providers: [github, workstations]
+
+  test-macos:
+    os: macos
+    os_version: "26"
+    providers: [github, workstations]

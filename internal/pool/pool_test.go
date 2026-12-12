@@ -42,18 +42,47 @@ func TestPickAgent(t *testing.T) {
 		{ID: "small", Arch: "arm64", Slots: 2, Pools: []string{"arm"}, LastSeenAt: seen},
 		{ID: "big", Arch: "arm64", Slots: 4, Pools: []string{"arm", "x"}, LastSeenAt: seen},
 	}
-	pick := func(used map[string]int) string {
+	pick := func(used store.Usage) string {
 		id, _ := PickAgent(p, agents, used, t0)
 		return id
 	}
 	if got := pick(nil); got != "big" {
 		t.Errorf("picked %q, want the agent with the most free slots", got)
 	}
-	if got := pick(map[string]int{"big": 3}); got != "small" {
+	if got := pick(store.Usage{"big": {"x": 3}}); got != "small" {
 		t.Errorf("picked %q, want small once big has one slot left", got)
 	}
-	if got := pick(map[string]int{"big": 4, "small": 2}); got != "" {
+	if got := pick(store.Usage{"big": {"arm": 4}, "small": {"arm": 2}}); got != "" {
 		t.Errorf("picked %q, want none when every agent is full", got)
+	}
+}
+
+func TestPickAgentForWorkstations(t *testing.T) {
+	p := store.Pool{Name: "octocat-macos26-arm64", Arch: "arm64", Owner: "octocat", OS: "macos"}
+	seen := t0.Add(-time.Second)
+	mac := func(id, owner string) store.Agent {
+		return store.Agent{ID: id, Owner: owner, Arch: "arm64", Slots: 4, Pools: []string{p.Name}, PoolSlots: map[string]int{p.Name: 2}, LastSeenAt: seen}
+	}
+	cases := []struct {
+		name  string
+		agent store.Agent
+		used  store.Usage
+		want  bool
+	}{
+		{"owner's machine", mac("m", "octocat"), nil, true},
+		{"someone else's machine", mac("m", "hubot"), nil, false},
+		{"a server", mac("m", ""), nil, false},
+		{"on battery", func() store.Agent { a := mac("m", "octocat"); a.Away = store.AwayOnBattery; return a }(), nil, false},
+		{"paused", func() store.Agent { a := mac("m", "octocat"); a.PausedUntil = t0.Add(time.Hour); return a }(), nil, false},
+		{"pause over", func() store.Agent { a := mac("m", "octocat"); a.PausedUntil = t0; return a }(), nil, true},
+		{"pool's guests full though slots are free", mac("m", "octocat"), store.Usage{"m": {p.Name: 2}}, false},
+		{"other guests fill the slots", mac("m", "octocat"), store.Usage{"m": {"octocat-linux2404-arm64": 4}}, false},
+	}
+	for _, c := range cases {
+		_, got := PickAgent(p, []store.Agent{c.agent}, c.used, t0)
+		if got != c.want {
+			t.Errorf("%s: picked = %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
@@ -138,7 +167,7 @@ type fixture struct {
 func newFixture(t *testing.T, p store.Pool) *fixture {
 	t.Helper()
 	s := storetest.New(t)
-	must(t, s.SyncPools(t.Context(), []store.Pool{p}))
+	must(t, s.SyncPools(t.Context(), []store.Pool{p}, nil))
 	return &fixture{store: s, github: &fakeGitHub{busy: map[int64]bool{}}, pool: p, now: t0}
 }
 
@@ -381,14 +410,14 @@ func TestManagersShareAPoolThroughItsLease(t *testing.T) {
 	ctxA, stopA := context.WithCancel(t.Context())
 	doneA := make(chan struct{})
 	go func() {
-		NewManager(f.store, f.github, "a", timing, time.Now, logger).Run(ctxA, []string{"pool"})
+		NewManager(f.store, f.github, "a", timing, time.Now, logger).Run(ctxA)
 		close(doneA)
 	}()
 	first := <-f.github.sessions
 
 	ctxB, stopB := context.WithCancel(t.Context())
 	defer stopB()
-	go NewManager(f.store, f.github, "b", timing, time.Now, logger).Run(ctxB, []string{"pool"})
+	go NewManager(f.store, f.github, "b", timing, time.Now, logger).Run(ctxB)
 	select {
 	case <-f.github.sessions:
 		t.Fatal("a second replica listened while the first held the lease")

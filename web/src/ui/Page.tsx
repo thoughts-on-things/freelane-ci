@@ -7,7 +7,7 @@ import { SignOut } from "./TopBar";
 
 export function AddMachineButton() {
   const { session, addMachine } = useLive();
-  return session?.admin ? (
+  return session?.admin || session?.addWorkstations ? (
     <Button look="primary" onClick={() => addMachine()}>
       <Icon name="plus" />
       Add machine

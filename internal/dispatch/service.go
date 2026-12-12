@@ -47,16 +47,33 @@ type Service struct {
 	github GitHub
 	// archives is nil when the control plane serves no cache.
 	archives *archives.Archives
-	now      func() time.Time
-	logger   *slog.Logger
+	// workstations is nil while workstations are off.
+	workstations *store.Workstations
+	// devicePage is the dashboard page that approves device logins.
+	devicePage string
+	now        func() time.Time
+	logger     *slog.Logger
 	// ping is how often Connect pings, so proxies keep the stream open.
 	ping time.Duration
 }
 
 var _ freelanev1connect.AgentServiceHandler = (*Service)(nil)
 
-func New(s *store.Store, gh GitHub, a *archives.Archives, now func() time.Time, logger *slog.Logger) *Service {
-	return &Service{store: s, github: gh, archives: a, now: now, logger: logger, ping: protocol.ReportEvery}
+// Config is what a Service needs besides the store and GitHub.
+type Config struct {
+	// Archives is nil when the control plane serves no cache.
+	Archives *archives.Archives
+	// Workstations is nil while workstations are off.
+	Workstations *store.Workstations
+	// PublicURL is the dashboard's address, where owners approve device logins.
+	PublicURL string
+}
+
+func New(s *store.Store, gh GitHub, cfg Config, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{
+		store: s, github: gh, archives: cfg.Archives, workstations: cfg.Workstations, devicePage: strings.TrimSuffix(cfg.PublicURL, "/") + "/device",
+		now: now, logger: logger, ping: protocol.ReportEvery,
+	}
 }
 
 // agent authenticates a call by its bearer credential.
@@ -108,7 +125,14 @@ func (s *Service) Connect(ctx context.Context, req *connect.Request[freelanev1.C
 		return err
 	}
 	offer := store.Offer{Arch: req.Msg.Arch, Slots: int(req.Msg.Slots), Pools: req.Msg.Pools, Version: req.Msg.Version, Cache: req.Msg.Cache}
-	if err := s.checkOffer(ctx, offer); err != nil {
+	if agent.Owner != "" {
+		offer, err = s.workstationOffer(ctx, agent, offer, req.Msg.Platforms)
+	} else if len(req.Msg.Platforms) > 0 {
+		err = connect.NewError(connect.CodeInvalidArgument, errors.New("only workstations offer platforms; servers name pools"))
+	} else {
+		err = s.checkOffer(ctx, offer)
+	}
+	if err != nil {
 		return err
 	}
 	if err := s.store.SaveOffer(ctx, agent.ID, offer, s.now()); err != nil {
@@ -147,12 +171,72 @@ func (s *Service) pingMessage() *freelanev1.ConnectResponse {
 	return &freelanev1.ConnectResponse{Command: &freelanev1.ConnectResponse_Ping{Ping: &freelanev1.Ping{ReportEvery: durationpb.New(protocol.ReportEvery)}}}
 }
 
-func (s *Service) checkOffer(ctx context.Context, offer store.Offer) error {
+// checkBasics checks what every agent's offer needs.
+func checkBasics(offer store.Offer) error {
 	if !goarch.MatchString(offer.Arch) {
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("arch must be a GOARCH such as amd64, got %q", offer.Arch))
 	}
 	if offer.Slots < 1 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("slots must be at least 1"))
+	}
+	return nil
+}
+
+// guestOS are the guests workstations start.
+var guestOS = []string{"linux", "macos", "windows"}
+
+var osVersion = regexp.MustCompile(`^[0-9A-Za-z.]{0,16}$`)
+
+// workstationOffer turns a workstation's platforms into its owner's pools,
+// creating any the owner lacks.
+func (s *Service) workstationOffer(ctx context.Context, agent store.Agent, offer store.Offer, platforms []*freelanev1.Platform) (store.Offer, error) {
+	if err := checkBasics(offer); err != nil {
+		return offer, err
+	}
+	invalid := func(format string, args ...any) (store.Offer, error) {
+		return offer, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(format, args...))
+	}
+	switch {
+	case s.workstations == nil:
+		return offer, connect.NewError(connect.CodeFailedPrecondition, errors.New("workstations are off on this control plane; an admin turns them on in the pools file"))
+	case len(offer.Pools) > 0:
+		return invalid("workstations offer platforms, not pools")
+	case offer.Cache:
+		return invalid("workstations don't serve the actions cache")
+	case len(platforms) == 0:
+		return invalid("offer at least one platform")
+	}
+	var wanted []store.Platform
+	for _, p := range platforms {
+		switch {
+		case !slices.Contains(guestOS, p.Os):
+			return invalid("platform os must be linux, macos or windows, got %q", p.Os)
+		case !osVersion.MatchString(p.OsVersion):
+			return invalid("os_version must be up to 16 letters, digits and dots, got %q", p.OsVersion)
+		case p.Slots < 1 || int(p.Slots) > offer.Slots:
+			return invalid("%s slots must be from 1 to the agent's %d", p.Os, offer.Slots)
+		case slices.ContainsFunc(wanted, func(w store.Platform) bool { return w.OS == p.Os }):
+			return invalid("offer each os once, got %s twice", p.Os)
+		}
+		wanted = append(wanted, store.Platform{OS: p.Os, OSVersion: p.OsVersion, Slots: int(p.Slots)})
+	}
+	names, err := s.store.EnsureWorkstationPools(ctx, *s.workstations, agent.Owner, offer.Arch, wanted)
+	if errors.Is(err, store.ErrConflict) {
+		return offer, connect.NewError(connect.CodeAlreadyExists, err)
+	}
+	if err != nil {
+		return offer, s.internal("saving workstation pools", err)
+	}
+	offer.Pools, offer.PoolSlots = names, map[string]int{}
+	for i, name := range names {
+		offer.PoolSlots[name] = wanted[i].Slots
+	}
+	return offer, nil
+}
+
+func (s *Service) checkOffer(ctx context.Context, offer store.Offer) error {
+	if err := checkBasics(offer); err != nil {
+		return err
 	}
 	if len(offer.Pools) == 0 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("name at least one pool to serve"))
@@ -168,6 +252,9 @@ func (s *Service) checkOffer(ctx context.Context, offer store.Offer) error {
 		i := slices.IndexFunc(pools, func(p store.Pool) bool { return p.Name == name })
 		if i < 0 {
 			return connect.NewError(connect.CodeNotFound, fmt.Errorf("the control plane has no pool %q", name))
+		}
+		if pools[i].Owner != "" {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("pool %q is %s's workstation pool", name, pools[i].Owner))
 		}
 		if pools[i].Arch != offer.Arch {
 			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("pool %q runs on %s, this agent on %s", name, pools[i].Arch, offer.Arch))
@@ -254,6 +341,7 @@ func (s *Service) startCommand(ctx context.Context, r store.Runner) (*freelanev1
 	}
 	return &freelanev1.StartRunner{
 		Name: r.Name, Pool: p.Name, JitConfig: jit, Image: p.Image, NanoCpus: p.NanoCPUs, MemoryBytes: p.MemoryBytes,
+		Os: p.OS, Owner: p.Owner,
 	}, nil
 }
 
@@ -263,7 +351,11 @@ func (s *Service) Report(ctx context.Context, req *connect.Request[freelanev1.Re
 		return nil, err
 	}
 	now := s.now()
-	if err := s.store.TouchAgent(ctx, agent.ID, now, store.OfflineAfter); err != nil {
+	away := ""
+	if agent.Owner != "" {
+		away = awayReasons[req.Msg.Away]
+	}
+	if err := s.store.TouchAgent(ctx, agent.ID, away, now, store.OfflineAfter); err != nil {
 		return nil, s.internal("recording agent report", err)
 	}
 	report := store.Report{Containers: req.Msg.Runners, Starting: req.Msg.Starting, Failed: req.Msg.Failed}
@@ -276,6 +368,11 @@ func (s *Service) Report(ctx context.Context, req *connect.Request[freelanev1.Re
 	}
 	DeregisterUnused(ctx, s.store, s.github, result.Gone, s.logger)
 	return connect.NewResponse(&freelanev1.ReportResponse{Remove: result.Remove}), nil
+}
+
+var awayReasons = map[freelanev1.Away]string{
+	freelanev1.Away_AWAY_ON_BATTERY: store.AwayOnBattery,
+	freelanev1.Away_AWAY_IN_USE:     store.AwayInUse,
 }
 
 // DeregisterUnused removes the GitHub registrations of runners that are gone
