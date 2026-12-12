@@ -244,7 +244,7 @@ func TestConvergePlacesAndShrinks(t *testing.T) {
 		must(t, err)
 		var names []string
 		for i, r := range claimed {
-			must(t, f.store.SetGitHubRunnerID(ctx, r.Name, int64(len(a.Name)*10+i)))
+			must(t, f.store.RegisterRunner(ctx, r, int64(len(a.Name)*10+i), f.now))
 			names = append(names, r.Name)
 		}
 		_, err = f.store.Reconcile(ctx, a.ID, store.Report{Containers: names}, f.now, time.Minute, time.Hour)
@@ -352,11 +352,14 @@ func TestConvergeKeepsRunnersUntilGitHubCounts(t *testing.T) {
 // once. The pool's backoff paces that.
 func TestConvergeWaitsOutTheStartBackoff(t *testing.T) {
 	f := newFixture(t, store.Pool{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MinRunners: 1, MaxRunners: 1, ScaleSetID: 77})
-	f.agent(t, "box", 1)
+	a := f.agent(t, "box", 1)
 	ctx := t.Context()
-	retry, err := f.store.StartFailed(ctx, "pool", f.now)
-	must(t, err)
 	s := f.scaler(&fakeSession{})
+	must(t, s.Converge(ctx))
+	claimed, err := f.store.ClaimPending(ctx, a.ID, f.now)
+	must(t, err)
+	retry, err := f.store.StartFailed(ctx, claimed[0], f.now)
+	must(t, err)
 	must(t, s.Converge(ctx))
 	if len(f.runners(t)) != 0 {
 		t.Fatal("placed a runner during the backoff")
@@ -405,5 +408,28 @@ func TestManagersShareAPoolThroughItsLease(t *testing.T) {
 	case <-f.github.sessions:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the second replica did not take over after the first stopped")
+	}
+}
+
+func TestConvergeSkipsAnAgentThatShrankDuringPlacement(t *testing.T) {
+	f := newFixture(t, store.Pool{Name: "pool", Scope: "my-org", Arch: "amd64", MinRunners: 2, MaxRunners: 2})
+	first := f.agent(t, "first", 3)
+	other := f.agent(t, "other", 1)
+	ctx := t.Context()
+	must(t, f.store.PlaceRunner(ctx, store.Runner{Name: "existing", Pool: "pool", AgentID: first.ID}, t0))
+	s := f.scaler(&fakeSession{})
+	attempts := 0
+	s.newName = func() string {
+		attempts++
+		if attempts == 1 {
+			must(t, f.store.SaveOffer(ctx, first.ID, store.Offer{Arch: "amd64", Pools: []string{"pool"}, Slots: 1}, t0))
+		} else if attempts > 2 {
+			t.Fatal("kept retrying a stale offer")
+		}
+		return "new"
+	}
+	must(t, s.Converge(ctx))
+	if got := f.runners(t)["new"].AgentID; got != other.ID {
+		t.Fatalf("placed on %q, want %q", got, other.ID)
 	}
 }

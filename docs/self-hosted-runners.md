@@ -149,7 +149,12 @@ runners are forgotten. To bring it back, delete its state volume and enroll it
 again.
 
 When the agent stops, its runners finish their jobs, and the next agent on the
-machine adopts them. The agent needs the host's Docker socket, which gives it
+machine adopts them. If it reconnects with fewer slots or different pools, the
+server releases unregistered runners that no longer fit so it can place them
+again. Already registered runners keep their slots until they finish or the
+server removes them.
+
+The agent needs the host's Docker socket, which gives it
 control of the host. Runners never get the socket, the agent's credential or
 the App key. Each one only receives its own JIT config, which the entrypoint
 removes from the environment before the job starts.

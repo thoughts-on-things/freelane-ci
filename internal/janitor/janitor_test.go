@@ -54,9 +54,9 @@ func TestSweep(t *testing.T) {
 	must(t, err)
 	must(t, s.SaveOffer(ctx, agent.ID, store.Offer{Arch: "amd64", Slots: 1, Pools: []string{"pool"}}, t0))
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "pool-a", Pool: "pool", AgentID: agent.ID}, t0))
-	_, err = s.ClaimPending(ctx, agent.ID, t0)
+	claimed, err := s.ClaimPending(ctx, agent.ID, t0)
 	must(t, err)
-	must(t, s.SetGitHubRunnerID(ctx, "pool-a", 3))
+	must(t, s.RegisterRunner(ctx, claimed[0], 3, t0))
 
 	must(t, s.RecordJob(ctx, store.Job{ID: 1, Pool: "pool", FinishedAt: now.Add(-100 * 24 * time.Hour), Result: "succeeded"}, now))
 	must(t, s.RecordJob(ctx, store.Job{ID: 2, Pool: "pool", FinishedAt: now.Add(-time.Hour), Result: "succeeded"}, now))

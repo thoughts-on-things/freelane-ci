@@ -36,8 +36,14 @@ into Go and TypeScript, so types never drift between the two.
   server, so the two move together; pulls happen only when a machine lacks the
   image.
 - Placement picks an online agent that serves the pool, matches its
-  architecture and has the most free slots, counted under a row lock.
-- JIT configs are minted at dispatch and never stored.
+  architecture and has the most free slots. The store rechecks the offer and
+  counts slots under the agent's row lock. A stale offer sends the scaler to
+  the next eligible agent.
+- JIT configs are minted at dispatch and never stored. The server checks the
+  runner claim before and after the GitHub call, so no database lock spans
+  the network request. If the claim is gone when GitHub answers, the server
+  discards the config and tries to remove the registration. Only a failure
+  on a current claim pauses the pool.
 
 Cost: two services and a database instead of one container, and the agent's
 Docker socket is root on its host.

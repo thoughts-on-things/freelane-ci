@@ -179,6 +179,9 @@ func (s *Service) checkOffer(ctx context.Context, offer store.Offer) error {
 // dispatch sends the agent its pending starts and the removals it has not been sent.
 func (s *Service) dispatch(ctx context.Context, agent store.Agent, stream *connect.ServerStream[freelanev1.ConnectResponse], sent map[string]bool) error {
 	removing, err := s.store.RemovingRunners(ctx, agent.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("agent revoked"))
+	}
 	if err != nil {
 		return s.internal("listing runners to remove", err)
 	}
@@ -203,20 +206,25 @@ func (s *Service) dispatch(ctx context.Context, agent store.Agent, stream *conne
 	}
 	for _, r := range pending {
 		start, err := s.startCommand(ctx, r)
-		if err != nil {
-			retry, backoffErr := s.store.StartFailed(ctx, r.Pool, s.now())
-			s.logger.Error("could not register runner; pausing the pool", "runner", r.Name, "agent", agent.Name, "error", err, "until", retry)
-			if err := errors.Join(backoffErr, s.store.DeleteRunner(ctx, r.Name)); err != nil {
-				return s.internal("forgetting a runner that could not start", err)
-			}
+		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
-		if err := s.store.StartSucceeded(ctx, r.Pool); err != nil {
-			return s.internal("clearing the pool's backoff", err)
+		if err != nil {
+			retry, backoffErr := s.store.StartFailed(ctx, r, s.now())
+			if backoffErr != nil {
+				return s.internal("recording failed registration", errors.Join(err, backoffErr))
+			}
+			if !retry.IsZero() {
+				s.logger.Error("could not register runner; pausing the pool", "runner", r.Name, "agent", agent.Name, "error", err, "until", retry)
+			}
+			continue
 		}
 		if err := stream.Send(&freelanev1.ConnectResponse{Command: &freelanev1.ConnectResponse_Start{Start: start}}); err != nil {
 			// The agent's next reports won't mention the runner, which frees it.
 			return err
+		}
+		if err := s.store.StartSucceeded(ctx, r.Pool); err != nil {
+			return s.internal("clearing the pool's backoff", err)
 		}
 		s.logger.Info("starting runner", "runner", r.Name, "agent", agent.Name)
 	}
@@ -226,7 +234,7 @@ func (s *Service) dispatch(ctx context.Context, agent store.Agent, stream *conne
 // startCommand registers the runner with GitHub. The JIT config goes
 // straight to the agent and is never stored.
 func (s *Service) startCommand(ctx context.Context, r store.Runner) (*freelanev1.StartRunner, error) {
-	p, err := s.store.GetPool(ctx, r.Pool)
+	p, err := s.store.PoolForClaim(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +245,11 @@ func (s *Service) startCommand(ctx context.Context, r store.Runner) (*freelanev1
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.SetGitHubRunnerID(ctx, r.Name, id); err != nil {
+	if err := s.store.RegisterRunner(ctx, r, id, s.now()); err != nil {
+		// A report or revocation can retire the claim while GitHub answers.
+		if removeErr := s.github.RemoveRunner(ctx, p.Scope, id); removeErr != nil {
+			s.logger.Warn("could not deregister runner", "runner", r.Name, "error", removeErr)
+		}
 		return nil, err
 	}
 	return &freelanev1.StartRunner{

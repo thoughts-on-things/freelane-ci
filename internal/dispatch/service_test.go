@@ -27,15 +27,19 @@ var (
 )
 
 type fakeGitHub struct {
-	mu      sync.Mutex
-	nextID  int64
-	fail    bool
-	removed []int64
+	mu         sync.Mutex
+	nextID     int64
+	fail       bool
+	onRegister func()
+	removed    []int64
 }
 
 func (f *fakeGitHub) JITConfig(_ context.Context, scope string, scaleSetID int64, name string) (string, int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onRegister != nil {
+		f.onRegister()
+	}
 	if f.fail {
 		return "", 0, errors.New("GitHub is down")
 	}
@@ -223,6 +227,50 @@ func TestConnectStartsAndRemovesRunners(t *testing.T) {
 	}
 }
 
+func TestConnectDiscardsRegistrationAfterRevocation(t *testing.T) {
+	for name, fail := range map[string]bool{"registered": false, "registration failed": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, false)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			id, credential := f.enroll(t, "box")
+			must(t, f.store.SaveOffer(ctx, id, store.Offer{Arch: "amd64", Pools: []string{"pool"}, Slots: 2}, t0))
+			must(t, f.store.PlaceRunner(ctx, store.Runner{Name: "pool-a", Pool: "pool", AgentID: id}, t0))
+			must(t, f.store.PlaceRunner(ctx, store.Runner{Name: "pool-b", Pool: "pool", AgentID: id}, t0))
+			f.github.fail = fail
+			f.github.onRegister = func() {
+				f.github.onRegister = nil
+				if _, _, err := f.store.DeleteAgent(ctx, id, t0); err != nil {
+					t.Errorf("revoking agent: %v", err)
+				}
+			}
+			stream, err := f.client.Connect(ctx, withCredential(&freelanev1.ConnectRequest{Arch: "amd64", Slots: 2, Pools: []string{"pool"}}, credential))
+			must(t, err)
+			if !stream.Receive() || stream.Msg().GetPing() == nil {
+				t.Fatalf("missing initial ping: %v", stream.Err())
+			}
+			for stream.Receive() {
+				if stream.Msg().GetStart() != nil {
+					t.Fatal("sent a runner start to a revoked agent")
+				}
+			}
+			if code(stream.Err()) != connect.CodeUnauthenticated {
+				t.Fatalf("stream ended with %v, want Unauthenticated", stream.Err())
+			}
+			p, err := f.store.GetPool(ctx, "pool")
+			must(t, err)
+			if !p.StartRetryAt.IsZero() {
+				t.Error("revocation put the pool in backoff")
+			}
+			f.github.mu.Lock()
+			defer f.github.mu.Unlock()
+			if !fail && (len(f.github.removed) != 1 || f.github.removed[0] != 1) {
+				t.Errorf("removed %v, want the abandoned registration", f.github.removed)
+			}
+		})
+	}
+}
+
 func TestConnectForgetsRunnersGitHubWontRegister(t *testing.T) {
 	f := newFixture(t, false)
 	agentID, credential := f.enroll(t, "box")
@@ -252,9 +300,9 @@ func TestReportReconciles(t *testing.T) {
 	ctx := t.Context()
 	must(t, f.store.SaveOffer(ctx, agentID, store.Offer{Arch: "amd64", Slots: 2, Pools: []string{"pool"}}, t0))
 	must(t, f.store.PlaceRunner(ctx, store.Runner{Name: "pool-a", Pool: "pool", AgentID: agentID}, t0))
-	_, err := f.store.ClaimPending(ctx, agentID, t0)
+	claimed, err := f.store.ClaimPending(ctx, agentID, t0)
 	must(t, err)
-	must(t, f.store.SetGitHubRunnerID(ctx, "pool-a", 5))
+	must(t, f.store.RegisterRunner(ctx, claimed[0], 5, t0))
 	_, err = f.client.Report(ctx, withCredential(&freelanev1.ReportRequest{Runners: []string{"pool-a", "stray"}}, credential))
 	must(t, err)
 
@@ -275,9 +323,9 @@ func TestReportFreesFailedStarts(t *testing.T) {
 	ctx := t.Context()
 	must(t, f.store.SaveOffer(ctx, agentID, store.Offer{Arch: "amd64", Slots: 1, Pools: []string{"pool"}}, t0))
 	must(t, f.store.PlaceRunner(ctx, store.Runner{Name: "pool-a", Pool: "pool", AgentID: agentID}, t0))
-	_, err := f.store.ClaimPending(ctx, agentID, t0)
+	claimed, err := f.store.ClaimPending(ctx, agentID, t0)
 	must(t, err)
-	must(t, f.store.SetGitHubRunnerID(ctx, "pool-a", 5))
+	must(t, f.store.RegisterRunner(ctx, claimed[0], 5, t0))
 
 	_, err = f.client.Report(ctx, withCredential(&freelanev1.ReportRequest{Failed: []string{"pool-a"}}, credential))
 	must(t, err)

@@ -125,6 +125,18 @@ func (s *Store) SaveOffer(ctx context.Context, id string, offer Offer, now time.
 		if err != nil {
 			return fmt.Errorf("saving agent offer: %w", err)
 		}
+		// Replan unsent work if the agent dropped a pool or can no longer
+		// fit its placements. Registered runners may already have jobs.
+		_, err = tx.Exec(ctx, `
+			DELETE FROM runners r USING pools p
+			WHERE r.agent_id = $1 AND r.pool = p.name
+				AND r.state IN ('pending', 'starting') AND r.github_runner_id = 0
+				AND (p.arch <> $2 OR NOT (r.pool = ANY($3))
+					OR (SELECT count(*) FROM runners WHERE agent_id = $1) > $4)`,
+			id, offer.Arch, offer.Pools, offer.Slots)
+		if err != nil {
+			return fmt.Errorf("releasing stale placements: %w", err)
+		}
 		return notify(ctx, tx, fleetTopic)
 	})
 }
@@ -170,18 +182,20 @@ func (s *Store) DeleteAgent(ctx context.Context, id string, now time.Time) (stri
 	var name string
 	var runners []Runner
 	err := s.tx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "SELECT "+runnerColumns+" FROM runners WHERE agent_id = $1", id)
-		if err != nil {
-			return fmt.Errorf("listing agent runners: %w", err)
-		}
-		if runners, err = pgx.CollectRows(rows, collectRunner); err != nil {
-			return fmt.Errorf("listing agent runners: %w", err)
-		}
-		err = tx.QueryRow(ctx, "DELETE FROM agents WHERE id = $1 RETURNING name", id).Scan(&name)
+		// Block new placements, then lock the runners so the cascade removes
+		// exactly the registrations we return for cleanup.
+		err := tx.QueryRow(ctx, "SELECT name FROM agents WHERE id = $1 FOR UPDATE", id).Scan(&name)
 		if err == pgx.ErrNoRows {
 			return fmt.Errorf("agent %s: %w", id, ErrNotFound)
 		}
 		if err != nil {
+			return fmt.Errorf("locking agent: %w", err)
+		}
+		runners, err = s.queryRunners(ctx, tx, "WHERE agent_id = $1 FOR UPDATE", id)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM agents WHERE id = $1", id); err != nil {
 			return fmt.Errorf("deleting agent: %w", err)
 		}
 		if err := closeJobs(ctx, tx, runners, now); err != nil {

@@ -249,8 +249,8 @@ func (s *Scaler) place(ctx context.Context, n int) error {
 	if err != nil {
 		return err
 	}
-	now := s.now()
 	for n > 0 {
+		now := s.now()
 		agent, ok := PickAgent(s.pool, agents, used, now)
 		if !ok {
 			// The dashboard shows the pool as short of agents.
@@ -260,11 +260,8 @@ func (s *Scaler) place(ctx context.Context, n int) error {
 		err := s.store.PlaceRunner(ctx, store.Runner{Name: name, Pool: s.pool.Name, AgentID: agent}, now)
 		switch {
 		case errors.Is(err, store.ErrNoRoom):
-			// Another pool took the slot first; look again.
-			used, err = s.store.RunnersByAgent(ctx)
-			if err != nil {
-				return err
-			}
+			// The offer or slot count changed. Try other agents this pass.
+			agents = slices.DeleteFunc(agents, func(a store.Agent) bool { return a.ID == agent })
 			continue
 		case errors.Is(err, store.ErrConflict):
 			continue
