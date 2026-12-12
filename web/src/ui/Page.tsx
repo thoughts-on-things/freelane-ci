@@ -1,16 +1,34 @@
 import { type ReactNode, useContext } from "react";
 import type { Verdict } from "../fleet/derive";
-import { LiveContext } from "../live";
-import { Dot, Kbd, toneClass } from "./atoms";
+import { LiveContext, useLive, useNow } from "../live";
+import { Button, Dot, Kbd } from "./atoms";
+import { Icon } from "./Icon";
+import { SignOut } from "./TopBar";
+
+export function AddMachineButton() {
+  const { session, addMachine } = useLive();
+  return session?.admin ? (
+    <Button look="primary" onClick={() => addMachine()}>
+      <Icon name="plus" />
+      Add machine
+    </Button>
+  ) : null;
+}
+
+function Time() {
+  return <>{new Date(useNow()).toTimeString().slice(0, 8)}</>;
+}
 
 // Page is the anatomy every screen shares: a verdict with its actions, then sections.
 export function Page({
   verdict,
+  showStatus = true,
   actions,
   above,
   children,
 }: {
   verdict: Verdict;
+  showStatus?: boolean;
   actions?: ReactNode;
   // A line above the verdict, such as a breadcrumb.
   above?: ReactNode;
@@ -19,25 +37,45 @@ export function Page({
   const live = useContext(LiveContext);
   return (
     <>
-      <header className="flex animate-rise flex-col gap-3">
-        {above}
-        <p className={`flex items-center gap-2 text-[13px] ${toneClass(verdict.tone)}`}>
-          <Dot tone={verdict.tone} />
-          {verdict.label}
-        </p>
-        <h1 className="max-w-[900px] font-semibold text-[32px] leading-tight tracking-[-0.025em] sm:text-[38px]">
-          {verdict.title}
-        </h1>
-        {verdict.sub && <p className="max-w-[760px] text-[16px] text-dim">{verdict.sub}</p>}
-        {actions && <div className="mt-2 flex flex-wrap gap-2.5">{actions}</div>}
+      <header className="flex animate-rise flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          {above}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <h1 className="font-semibold text-[24px] leading-tight tracking-[-0.025em] sm:text-[28px]">
+              {verdict.title}
+            </h1>
+            {showStatus && (
+              <p
+                className={`flex items-center gap-2 text-[12.5px] ${verdict.tone === "attn" ? "text-attn" : "text-faint"}`}
+              >
+                <Dot tone={verdict.tone} />
+                {verdict.label}
+              </p>
+            )}
+          </div>
+          {verdict.sub && (
+            <p className="mt-1.5 max-w-[760px] text-[13.5px] text-dim">{verdict.sub}</p>
+          )}
+        </div>
+        {actions && <div className="flex flex-wrap gap-2.5">{actions}</div>}
       </header>
       {children}
       <footer className="mt-auto flex flex-wrap items-center gap-4 pt-4 text-[12.5px] text-faint">
-        <span>
+        {live?.session?.signOutPath && (
+          <div className="flex items-center gap-3 text-dim sm:hidden">
+            {live.session.login}
+            <SignOut path={live.session.signOutPath} />
+          </div>
+        )}
+        <span className="hidden sm:inline">
           Press <Kbd>?</Kbd> for keyboard shortcuts
         </span>
         <span className="flex-1" />
-        {live && <span className="num">{new Date(live.now).toTimeString().slice(0, 8)}</span>}
+        {live && (
+          <span className="num">
+            <Time />
+          </span>
+        )}
       </footer>
     </>
   );

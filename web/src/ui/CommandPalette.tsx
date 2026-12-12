@@ -1,7 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState } from "react";
 import { Kbd } from "./atoms";
+import { Icon } from "./Icon";
 import { type Key, keyCaps } from "./keys";
+import { overlay, surface } from "./Modal";
 
 export interface Command {
   id: string;
@@ -14,21 +16,15 @@ export interface Command {
 }
 
 const shownMax = 9;
-const groups: Command["group"][] = ["Fix", "Actions", "Go to", "Jobs"];
-const surface =
-  "glass fixed left-1/2 z-30 w-[min(620px,calc(100vw-32px))] -translate-x-1/2 animate-rise overflow-hidden rounded-2xl border border-ink/12 shadow-[0_40px_120px_-30px_rgb(0_0_0/0.9)]";
-const overlay = "fixed inset-0 z-20 bg-ground/60 backdrop-blur-[2px]";
-
+const panel = `${surface} left-1/2 w-[min(590px,calc(100vw-24px))] -translate-x-1/2 overflow-y-auto rounded-lg max-h-[80dvh]`;
 const caps = (keys: string) => keyCaps(keys).map((c) => <Kbd key={c}>{c}</Kbd>);
 
 // CommandPalette finds any place, job or fix by typing. ⌘K opens it from anywhere.
 export function CommandPalette({
-  open,
-  onOpenChange,
+  onClose,
   commands,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
   commands: Command[];
 }) {
   const [query, setQuery] = useState("");
@@ -36,17 +32,11 @@ export function CommandPalette({
   const needle = query.trim().toLowerCase();
   const shown = commands
     .filter((c) => `${c.label} ${c.hint ?? ""}`.toLowerCase().includes(needle))
-    .sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group))
     .slice(0, shownMax);
 
-  const change = (next: boolean) => {
-    setQuery("");
-    setActive(0);
-    onOpenChange(next);
-  };
   const run = (command: Command | undefined) => {
     if (!command) return;
-    change(false);
+    onClose();
     command.run();
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -61,12 +51,13 @@ export function CommandPalette({
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={change}>
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlay} />
-        <Dialog.Content aria-describedby={undefined} className={`${surface} top-[14vh]`}>
+        <Dialog.Content aria-describedby={undefined} className={`${panel} top-[10dvh]`}>
           <Dialog.Title className="sr-only">Search or run a command</Dialog.Title>
-          <div className="flex items-center gap-3 border-line border-b px-5 py-4">
+          <div className="sticky top-0 flex items-center gap-3 border-line border-b bg-raised px-5 py-4">
+            <Icon name="search" size={18} />
             <input
               role="combobox"
               aria-expanded
@@ -79,8 +70,8 @@ export function CommandPalette({
                 setActive(0);
               }}
               onKeyDown={onKeyDown}
-              placeholder="Type a job, repository, label or machine"
-              className="flex-1 bg-transparent text-[16px] outline-none placeholder:text-faint"
+              placeholder="Search jobs, machines or actions"
+              className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-faint"
             />
             <Kbd>Esc</Kbd>
           </div>
@@ -100,7 +91,7 @@ export function CommandPalette({
                   onMouseMove={() => setActive(i)}
                   onClick={() => run(command)}
                   onKeyDown={onKeyDown}
-                  className={`flex h-[42px] cursor-pointer items-center gap-3 rounded-[9px] px-3 ${i === active ? "bg-ink/8" : ""}`}
+                  className={`flex h-[42px] cursor-pointer items-center gap-3 rounded-md px-3 text-[13px] ${i === active ? "bg-ink/8" : ""}`}
                 >
                   <span className="truncate">{command.label}</span>
                   {command.hint && (
@@ -128,22 +119,14 @@ export function CommandPalette({
 }
 
 // Shortcuts lists every key that works, by where it works. ? opens it.
-export function Shortcuts({
-  open,
-  onOpenChange,
-  keys,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  keys: Key[];
-}) {
+export function Shortcuts({ onClose, keys }: { onClose: () => void; keys: Key[] }) {
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlay} />
         <Dialog.Content
           aria-describedby={undefined}
-          className={`${surface} top-[12vh] max-w-[400px] p-6`}
+          className={`${panel} top-[10dvh] max-w-[400px] p-6`}
         >
           <Dialog.Title className="font-semibold text-[16px]">Keyboard shortcuts</Dialog.Title>
           {(["Anywhere", "Lists", "Actions"] as const).map((group) => {

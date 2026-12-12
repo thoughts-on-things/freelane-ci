@@ -18,9 +18,11 @@ import {
   busyByHour,
   duration,
   githubRunUrl,
+  inventory,
   jobState,
   jobVerdict,
   lanes,
+  machinesFor,
   machinesVerdict,
   mergeJobs,
   nowVerdict,
@@ -51,7 +53,14 @@ function fleet(fields: MessageInitShape<typeof FleetSchema> = {}): Fleet {
   return create(FleetSchema, {
     pools: [create(PoolSchema, { name: "pool", maxRunners: 4, arch: "amd64" })],
     agents: [
-      create(AgentSchema, { id: "a1", name: "box", slots: 2, online: true, pools: ["pool"] }),
+      create(AgentSchema, {
+        id: "a1",
+        name: "box",
+        arch: "amd64",
+        slots: 2,
+        online: true,
+        pools: ["pool"],
+      }),
     ],
     ...fields,
   });
@@ -152,7 +161,7 @@ describe("machinesVerdict", () => {
   it("names the labels no machine runs", () => {
     const f = fleet({
       pools: [
-        create(PoolSchema, { name: "pool", maxRunners: 2 }),
+        create(PoolSchema, { name: "pool", maxRunners: 2, arch: "amd64" }),
         create(PoolSchema, { name: "arm", maxRunners: 2, waiting: 1 }),
       ],
     });
@@ -202,7 +211,22 @@ describe("jobVerdict", () => {
   });
 });
 
+it("excludes a machine if the label now requires a different architecture", () => {
+  const f = fleet({ pools: [create(PoolSchema, { name: "pool", arch: "arm64" })] });
+  expect(machinesFor(f, "pool")).toEqual([]);
+});
+
 describe("slots", () => {
+  it("keeps a slot occupied until the agent removes the container", () => {
+    const runner = create(RunnerSchema, {
+      name: "finishing",
+      agentId: "a1",
+      state: Runner_State.REMOVING,
+    });
+    const f = fleet({ runners: [runner] });
+    expect(inventory(f)[0]?.bays).toEqual([{ kind: "removing", runner }, { kind: "free" }]);
+  });
+
   it("fills a machine's slots with its runners, busy first", () => {
     const f = fleet({
       runners: [
@@ -319,4 +343,18 @@ describe("agentCommand", () => {
     expect(line).toContain("FREELANE_POOLS=a,b -e FREELANE_SLOTS=2");
     expect(line).toContain("freelane-agent:<version>");
   });
+});
+
+it("times a job from the available timestamps when GitHub skips a phase", () => {
+  const running = job({ assignedAt: undefined, startedAt: at(10), agentId: "a1" });
+  expect(phases(running, t0 + 70_000)).toEqual([
+    { label: "Queued", ms: 10_000 },
+    { label: "Running", ms: 60_000 },
+  ]);
+  expect(jobVerdict(running, fleet(), t0 + 70_000).sub).toBe("Queued for 10s before starting.");
+  expect(jobVerdict(running, fleet(), t0 + 70_000).title).toBe("Running on box for 1m 00s");
+});
+
+it("reports waiting jobs even when there are no running jobs or problems", () => {
+  expect(nowVerdict(fleet({ jobs: [job()] }), t0 + 5_000).title).toBe("1 job waiting");
 });

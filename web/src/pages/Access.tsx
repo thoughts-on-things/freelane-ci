@@ -1,237 +1,206 @@
-// Access answers: who got in, who was refused, and who changed which machines run jobs?
-
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ConnectError } from "@connectrpc/connect";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { auditClient, sessionClient } from "../api";
-import { clock } from "../fleet/derive";
+import { ms } from "../fleet/derive";
 import type { AuditEvent } from "../gen/freelane/v1/console_pb";
 import { useLive } from "../live";
-import { Button, buttonClass } from "../ui/atoms";
-import { Modal } from "../ui/Modal";
+import { Button, buttonClass, Dot, inputClass } from "../ui/atoms";
+import { Confirm } from "../ui/Modal";
 import { Page, Section } from "../ui/Page";
 import { Segmented } from "../ui/Segmented";
 
-// What each action reads as, between its actor and its subject.
 const said: Record<string, string> = {
   signed_in: "Signed in as",
-  sign_in_refused: "Was refused: not a member of",
+  sign_in_refused: "Sign-in refused for",
   signed_out: "Signed out",
-  membership_lost: "Was signed out: no longer a member of",
+  membership_lost: "Lost access to",
   signed_out_everyone: "Signed everyone out, ending",
   enrollment_token_created: "Created a one-time token for machine",
   agent_enrolled: "Connected with a",
   agent_revoked: "Removed machine",
 };
 
+const refused = (a: string) => a === "sign_in_refused" || a === "membership_lost";
 const filters = {
   All: () => true,
   "Sign-ins": (a: string) => a.startsWith("sign") || a === "membership_lost",
   Machines: (a: string) => a.startsWith("agent") || a.startsWith("enrollment"),
-  Refused: (a: string) => alarming.has(a),
-} as const;
+  Refused: refused,
+};
 type Filter = keyof typeof filters;
+const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const description = (e: AuditEvent) =>
+  [said[e.action] ?? e.action, e.subject].filter(Boolean).join(" ");
 
-// Refusals and lost access are what an admin looks for.
-const alarming = new Set(["sign_in_refused", "membership_lost"]);
-
-const message = (error: unknown) => ConnectError.from(error).rawMessage;
-
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
-
-// stamp is the time for today's events and the date for older ones.
-const stamp = (t: number, now: number) =>
-  sameDay(t, now) ? clock(t) : new Date(t).toISOString().slice(0, 10);
-
-function useAudit(admin: boolean) {
-  const [events, setEvents] = useState<AuditEvent[]>();
+function Activity() {
+  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [request, setRequest] = useState({ pageToken: "" });
   const [next, setNext] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback((pageToken: string) => {
-    auditClient.listAuditEvents({ pageToken }).then(
-      (resp) => {
-        setEvents((e) => [...(pageToken ? (e ?? []) : []), ...resp.events]);
-        setNext(resp.nextPageToken);
-      },
-      (e) => setError(message(e)),
-    );
-  }, []);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<Filter>("All");
+  const [query, setQuery] = useState("");
   useEffect(() => {
-    if (admin) load("");
-  }, [admin, load]);
-  return { events, error, more: next ? () => load(next) : undefined };
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setError("");
+    auditClient.listAuditEvents(request, { signal }).then(
+      (resp) => {
+        if (signal.aborted) return;
+        setEvents((prev) => [...prev, ...resp.events]);
+        setNext(resp.nextPageToken);
+        setLoading(false);
+      },
+      (e) => {
+        if (signal.aborted) return;
+        setError(ConnectError.from(e).rawMessage);
+        setLoading(false);
+      },
+    );
+    return () => controller.abort();
+  }, [request]);
+  const today = new Date().setHours(0, 0, 0, 0);
+  const refusedToday = events.filter((e) => refused(e.action) && (ms(e.at) ?? 0) >= today).length;
+  const needle = query.trim().toLowerCase();
+  const shown = events.filter(
+    (e) =>
+      filters[filter](e.action) &&
+      (!needle || `${e.actor} ${description(e)} ${e.ip}`.toLowerCase().includes(needle)),
+  );
+  return (
+    <Section
+      title="Activity"
+      aside={
+        <Segmented
+          label="Show"
+          options={Object.keys(filters) as Filter[]}
+          value={filter}
+          onChange={setFilter}
+        />
+      }
+    >
+      <div className="card divide-y divide-line">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+          <input
+            type="search"
+            className={`${inputClass} w-full text-[13px] sm:w-[320px]`}
+            placeholder="Search by actor, event or IP"
+            aria-label="Search loaded activity"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <p className="num text-[12px] text-faint">
+            {refusedToday > 0 && (
+              <span className="mr-3 text-attn">{refusedToday} refused today</span>
+            )}
+            {shown.length} of {events.length} loaded
+          </p>
+        </div>
+        <ol className="divide-y divide-line">
+          {shown.map((e) => {
+            const at = ms(e.at);
+            return (
+              <li
+                key={e.id}
+                className="grid gap-x-5 gap-y-1 px-5 py-4 text-[13px] md:grid-cols-[1fr_2fr_1fr_auto] md:items-center"
+              >
+                <span className="flex items-center gap-2 font-medium">
+                  <Dot tone={refused(e.action) ? "attn" : "off"} />
+                  {e.actor || "Unknown actor"}
+                </span>
+                <span className={refused(e.action) ? "text-attn" : "text-dim"}>
+                  {description(e)}
+                </span>
+                <span className="num text-[12px] text-faint">{e.ip}</span>
+                <time className="text-[12px] text-faint tabular-nums">
+                  {at === undefined ? "" : when.format(at)}
+                </time>
+              </li>
+            );
+          })}
+        </ol>
+        {error && (
+          <p role="alert" className="p-5 text-attn">
+            Couldn't load activity. {error}
+          </p>
+        )}
+        {loading ? (
+          <p className="p-5 text-dim">Loading activity…</p>
+        ) : (
+          !error &&
+          !shown.length && (
+            <p className="p-5 text-dim">
+              {events.length ? "No matching events in the loaded activity." : "No events yet."}
+            </p>
+          )
+        )}
+        {(next || error) && !loading && (
+          <div className="flex justify-center p-3">
+            <Button onClick={() => setRequest({ pageToken: next })}>
+              {error ? "Retry" : "Load older"}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Section>
+  );
 }
 
 export function AccessPage() {
-  const { session, now } = useLive();
-  const admin = session?.admin ?? false;
-  const { events, error, more } = useAudit(admin);
-  const [filter, setFilter] = useState<Filter>("All");
+  const { session } = useLive();
   const [confirming, setConfirming] = useState(false);
-
-  if (!admin) {
+  if (!session?.admin)
     return (
       <Page
         verdict={{
           tone: "ok",
           label: "Access",
           title: "Admins only",
-          sub: "Only admins read who signed in and who changed machines.",
+          sub: "Only admins can view account and machine activity.",
         }}
       />
     );
-  }
-
-  // Sessions belong to the dashboard only with GitHub sign-in; a proxy keeps its own.
-  const canSignOut = Boolean(session?.signOutPath);
-  const shown = events?.filter((e) => filters[filter](e.action));
-  const refusedToday = (events ?? []).filter(
-    (e) => alarming.has(e.action) && e.at && sameDay(timestampMs(e.at), now),
-  ).length;
-
   return (
     <Page
       verdict={{
-        tone: error || refusedToday ? "attn" : "ok",
-        label: "Access",
-        title: "Who got in, and what they changed",
-        sub:
-          error ||
-          `Signed in as ${session?.login}, an admin. ${refusedToday ? `${refusedToday} refused today.` : "No one was refused today."}`,
+        tone: "ok",
+        label: "Admin",
+        title: "Access & activity",
+        sub: `Signed in as ${session.login}. Review sign-ins, enrollment and machine changes.`,
       }}
     >
-      <Section
-        title="Activity"
-        aside={
-          <Segmented
-            label="Show"
-            options={Object.keys(filters) as Filter[]}
-            value={filter}
-            onChange={setFilter}
-          />
-        }
-      >
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[640px] border-separate border-spacing-0 text-left">
-            <thead className="text-[12px] text-faint">
-              <tr>
-                <th scope="col" className="w-[22%] border-line border-b px-5 py-2.5 font-medium">
-                  Who
-                </th>
-                <th scope="col" className="border-line border-b px-5 py-2.5 font-medium">
-                  What happened
-                </th>
-                <th scope="col" className="w-[16%] border-line border-b px-5 py-2.5 font-medium">
-                  From
-                </th>
-                <th
-                  scope="col"
-                  className="w-[12%] border-line border-b px-5 py-2.5 text-right font-medium"
-                >
-                  When
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown?.map((e) => {
-                const warn = alarming.has(e.action);
-                return (
-                  <tr key={String(e.id)} className="[&:last-child>*]:border-b-0">
-                    <th scope="row" className="border-ink/6 border-b px-5 py-3 font-medium">
-                      <span className="flex items-center gap-3">
-                        <span aria-hidden className={warn ? "text-attn" : "text-faint"}>
-                          {warn ? "✕" : "•"}
-                        </span>
-                        {e.actor}
-                      </span>
-                    </th>
-                    <td className={`border-ink/6 border-b px-5 py-3 ${warn ? "text-attn" : ""}`}>
-                      {[said[e.action] ?? e.action, e.subject].filter(Boolean).join(" ")}
-                    </td>
-                    <td className="num border-ink/6 border-b px-5 py-3 text-[13px] text-faint">
-                      {e.ip}
-                    </td>
-                    <td className="num border-ink/6 border-b px-5 py-3 text-right text-[13px] text-dim">
-                      {e.at ? stamp(timestampMs(e.at), now) : ""}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {shown?.length === 0 && <p className="px-5 py-4 text-dim">Nothing here yet.</p>}
-          {!events && !error && <p className="px-5 py-4 text-dim">Loading…</p>}
-        </div>
-        {more && (
-          <div className="flex justify-center">
-            <Button onClick={more}>Load older</Button>
-          </div>
-        )}
-      </Section>
-
-      {canSignOut && (
+      <Activity />
+      {session.signOutPath && (
         <section
           aria-label="Sign everyone out"
-          className="card flex animate-rise flex-wrap items-center gap-5 border-attn/25 px-6 py-5"
+          className="card flex flex-wrap items-center justify-between gap-4 p-5"
         >
-          <div className="min-w-[260px] flex-1">
-            <h2 className="font-medium">Sign everyone out</h2>
-            <p className="text-[13px] text-dim">
-              Ends every sign-in now, yours too. Use it if a laptop is lost or a session may have
-              leaked.
+          <div>
+            <h2 className="font-medium">GitHub sessions</h2>
+            <p className="mt-1 text-[13px] text-dim">
+              End all dashboard sessions, including your own.
             </p>
           </div>
-          <button
-            type="button"
-            className={`${buttonClass()} border-attn/45 text-attn`}
-            onClick={() => setConfirming(true)}
-          >
+          <button type="button" className={buttonClass()} onClick={() => setConfirming(true)}>
             Sign everyone out…
           </button>
+          {confirming && (
+            <Confirm
+              title="Sign everyone out?"
+              action="Sign everyone out"
+              onClose={() => setConfirming(false)}
+              onConfirm={async () => {
+                await sessionClient.signOutEveryone({});
+                window.location.assign("/");
+              }}
+            >
+              Everyone will need to sign in again. GitHub will check their membership when they
+              return.
+            </Confirm>
+          )}
         </section>
       )}
-      <SignOutEveryoneDialog open={confirming} onOpenChange={setConfirming} />
     </Page>
-  );
-}
-
-function SignOutEveryoneDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function signOut() {
-    setBusy(true);
-    try {
-      await sessionClient.signOutEveryone({});
-      // Your own sign-in ended too.
-      window.location.assign("/");
-    } catch (e) {
-      setError(message(e));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Sign everyone out?">
-      <p className="text-dim">
-        Every sign-in ends now, yours too. Everyone signs in again, and GitHub checks their
-        membership as they do.
-      </p>
-      {error && <p className="text-attn">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" className={buttonClass()} onClick={() => onOpenChange(false)}>
-          Keep everyone signed in
-        </button>
-        <button type="button" disabled={busy} className={buttonClass("primary")} onClick={signOut}>
-          Sign everyone out
-        </button>
-      </div>
-    </Modal>
   );
 }

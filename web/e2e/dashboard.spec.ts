@@ -186,6 +186,7 @@ test("admins read the audit log and can sign everyone out", async ({ page }) => 
   await expect(page).toHaveURL(/\/access$/);
   const log = page.getByRole("region", { name: "Activity" });
   await expect(log).toContainText("203.0.113.9");
+  await expect(log).toContainText("1 refused today");
   await expect(log).toContainText("Created a one-time token for machine rack-2");
   await log.getByRole("button", { name: "Refused" }).click();
   await expect(log).not.toContainText("rack-2");
@@ -258,4 +259,162 @@ test("a job that left the live fleet loads from history", async ({ page }) => {
   await serveUnary(page, "FleetService/GetJob", { job: job("3", "old", "2026-12-01T09:01:05Z") });
   await page.goto("/jobs/3");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Passed in 1m 00s");
+});
+
+test("inspect a machine and follow its running job from either fleet view", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await page.goto("/");
+  const flow = page.getByRole("region", { name: "Right now" });
+  const slots = flow.getByRole("region", { name: "Machine details" });
+  await flow.getByRole("button", { name: "Inspect pi" }).click();
+  await expect(slots).toContainText("Offline");
+  await expect(slots.getByRole("link", { name: /build image/ })).toHaveCount(0);
+
+  await flow.getByRole("button", { name: "List", exact: true }).click();
+  await expect(flow.getByRole("button", { name: "Inspect pi" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await flow.getByRole("button", { name: "Inspect homelab" }).click();
+  await flow.getByRole("button", { name: "Rack", exact: true }).click();
+  await flow.getByRole("button", { name: "Expand slots" }).click();
+  await slots.getByRole("link", { name: /build image/ }).click();
+  await expect(page).toHaveURL(/\/jobs\/11$/);
+});
+
+test("expanded layers open the exact job occupying the slot", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Expand slots" }).click();
+  await page.getByRole("link", { name: "homelab slot 2, my-org/api · test" }).press("Enter");
+  await expect(page).toHaveURL(/\/jobs\/12$/);
+});
+
+test("follow a job to its machine and filter the inventory by label", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await page.goto("/jobs/11");
+  await page.getByRole("link", { name: "homelab" }).click();
+  const inventory = page.getByRole("region", { name: "Machines", exact: true });
+  await expect(inventory.getByRole("article")).toHaveCount(1);
+  await expect(inventory).toContainText("linux-a1b2c3d4");
+  await page.getByRole("link", { name: "Show all machines" }).click();
+  await expect(inventory.getByRole("article")).toHaveCount(2);
+  await page
+    .getByRole("region", { name: "Labels" })
+    .getByRole("link", { name: "arm", exact: true })
+    .click();
+  await expect(inventory.getByRole("article")).toHaveCount(1);
+  await expect(inventory).toContainText("pi");
+});
+
+test("setup uses the selected label for both the workflow and enrollment", async ({ page }) => {
+  const fleet = firstRunFleet();
+  fleet.pools.push({
+    scope: "my-org",
+    maxRunners: 2,
+    listening: true,
+    name: "build-x64",
+    arch: "amd64",
+  });
+  await serveFleet(page, fleet);
+  await signIn(page, true);
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Workflow label" }).selectOption("build-x64");
+  await expect(page.getByRole("region", { name: "Workflow" })).toContainText("runs-on: build-x64");
+  await page.getByRole("button", { name: "Add a machine" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("checkbox", { name: /build-x64/ })).toBeChecked();
+  await sheet.getByLabel("Jobs at once").fill("8");
+  await expect(sheet).toContainText("8 slots");
+});
+
+test("find an audit event by actor, machine or IP within the selected activity", async ({
+  page,
+}) => {
+  await serveFleet(page, busyFleet());
+  await signIn(page, true);
+  await serveUnary(page, "AuditService/ListAuditEvents", {
+    events: [
+      { id: "3", actor: "mona", action: "agent_revoked", subject: "rack-3" },
+      { id: "2", actor: "octocat", action: "sign_in_refused", ip: "203.0.113.15" },
+    ],
+  });
+  await page.goto("/access");
+  const log = page.getByRole("region", { name: "Activity" });
+  const search = log.getByRole("searchbox");
+  await search.fill("RACK-3");
+  await expect(log).toContainText("mona");
+  await expect(log).not.toContainText("octocat");
+  await log.getByRole("button", { name: "Refused" }).click();
+  await expect(log).toContainText("No matching events");
+  await search.fill("203.0");
+  await expect(log).toContainText("octocat");
+});
+
+test("retrying an audit page preserves earlier events", async ({ page }) => {
+  await serveFleet(page, busyFleet());
+  await signIn(page, true);
+  let failed = false;
+  await page.route("**/freelane.v1.AuditService/ListAuditEvents", (route) => {
+    const token = route.request().postDataJSON().pageToken;
+    if (!token)
+      return route.fulfill({
+        json: {
+          events: [{ id: "2", actor: "octocat", action: "signed_in" }],
+          nextPageToken: "older",
+        },
+      });
+    if (!failed) {
+      failed = true;
+      return route.fulfill({ status: 503, json: { code: "unavailable", message: "Unavailable" } });
+    }
+    return route.fulfill({ json: { events: [{ id: "1", actor: "mona", action: "signed_out" }] } });
+  });
+  await page.goto("/access");
+  await page.getByRole("button", { name: "Load older" }).click();
+  await expect(page.getByRole("alert")).toContainText("Unavailable");
+  await page.getByRole("button", { name: "Retry" }).click();
+  const items = page.getByRole("listitem");
+  await expect(items).toHaveCount(2);
+  await expect(items.last()).toContainText("mona");
+});
+
+test("a viewer can sign out on a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await serveFleet(page, busyFleet());
+  await signIn(page, false);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("switching from search to enrollment keeps the job open behind the dialog", async ({
+  page,
+}) => {
+  await serveFleet(page, busyFleet());
+  await signIn(page, true);
+  await page.goto("/jobs/11");
+  await expect(page.getByRole("link", { name: "Access" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").fill("add a machine");
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Add a machine" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/\/jobs\/11$/);
+});
+
+test("setup checks the selected label even if another machine is online", async ({ page }) => {
+  const fleet = busyFleet();
+  fleet.jobs = [];
+  fleet.problems = [];
+  await serveFleet(page, fleet);
+  await signIn(page, true);
+  await page.goto("/");
+  const steps = page.getByRole("list", { name: "Setup" });
+  await expect(steps).toContainText("homelab is connected");
+  await page.getByRole("combobox", { name: "Workflow label" }).selectOption("arm");
+  await steps.getByRole("button", { name: "Add a machine" }).click();
+  await expect(page.getByRole("checkbox", { name: /arm/ })).toBeChecked();
 });

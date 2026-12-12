@@ -101,6 +101,16 @@ describe("createFleetStore", () => {
     expect(sleeps).toEqual([]);
   });
 
+  it("clears the last fleet when a session expires", async () => {
+    const client = watching(async function* () {
+      yield 1;
+      throw new ConnectError("expired", Code.Unauthenticated);
+    });
+    const store = createFleetStore(client, { now: Date.now, sleep: async () => {} });
+    const state = await next(store, (s) => s.status === "signed-out");
+    expect(state.fleet).toBeUndefined();
+  });
+
   it("stops watching when the last subscriber leaves", async () => {
     let signal: AbortSignal | undefined;
     const client = {

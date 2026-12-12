@@ -1,45 +1,52 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ConnectError } from "@connectrpc/connect";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { fleetClient } from "../api";
+import { mergeJobs } from "../fleet/derive";
 import type { Job } from "../gen/freelane/v1/fleet_pb";
+import { useLive } from "../live";
 
-// The most jobs a history read pages through, so a busy day can't stall the browser.
 const maxJobs = 5000;
 const refresh = 60_000;
 
-export interface History {
-  jobs?: Job[];
-  error?: string;
-}
-
-// useHistory reads every job active in the last span milliseconds, and again every minute.
-export function useHistory(span: number): History {
-  const [history, setHistory] = useState<History>({});
+// Sample the charts on fleet snapshots and history reads. A ticking job timer
+// shouldn't sort and lay out thousands of historical jobs every second.
+export function useHistory(span: number) {
+  const { fleet, skew } = useLive();
+  const [history, setHistory] = useState<Job[]>();
+  const [error, setError] = useState("");
+  const serverTime = useEffectEvent(() => Date.now() + skew);
   useEffect(() => {
-    let current = true;
-    async function read() {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
       const jobs: Job[] = [];
       let pageToken = "";
-      const activeSince = timestampFromMs(Date.now() - span);
-      do {
-        const page = await fleetClient.listJobs({ activeSince, pageToken });
-        jobs.push(...page.jobs);
-        pageToken = page.nextPageToken;
-      } while (pageToken && jobs.length < maxJobs);
-      return jobs;
+      const activeSince = timestampFromMs(serverTime() - span);
+      try {
+        do {
+          const page = await fleetClient.listJobs({ activeSince, pageToken }, { signal });
+          jobs.push(...page.jobs);
+          pageToken = page.nextPageToken;
+        } while (pageToken && jobs.length < maxJobs);
+        if (signal.aborted) return;
+        setHistory(jobs.slice(0, maxJobs));
+        setError("");
+      } catch (e) {
+        if (signal.aborted) return;
+        setError(ConnectError.from(e).rawMessage);
+      }
+      timer = setTimeout(load, refresh);
     }
-    const load = () =>
-      read().then(
-        (jobs) => current && setHistory({ jobs }),
-        (e) => current && setHistory((h) => ({ ...h, error: ConnectError.from(e).rawMessage })),
-      );
+    setHistory(undefined);
+    setError("");
     void load();
-    const timer = setInterval(load, refresh);
     return () => {
-      current = false;
-      clearInterval(timer);
+      controller.abort();
+      clearTimeout(timer);
     };
   }, [span]);
-  return history;
+  const jobs = useMemo(() => mergeJobs(history ?? [], fleet.jobs), [history, fleet.jobs]);
+  return { jobs, error, loaded: history !== undefined, now: Date.now() + skew };
 }

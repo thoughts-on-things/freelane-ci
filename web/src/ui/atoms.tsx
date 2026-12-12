@@ -3,16 +3,14 @@ import type { ReactNode } from "react";
 import type { Tone } from "../fleet/derive";
 
 const toneText: Record<Tone, string> = { ok: "text-ok", attn: "text-attn", run: "text-run" };
-const toneBg: Record<Tone, string> = { ok: "bg-ok", attn: "bg-attn", run: "bg-run" };
 
-export const toneClass = (tone: Tone) => toneText[tone];
-
-// Dot is a state at a glance. Only what needs a person rings.
-export function Dot({ tone, quiet }: { tone: Tone | "off"; quiet?: boolean }) {
-  const color = tone === "off" ? "bg-faint" : `${toneBg[tone]} ${toneText[tone]}`;
-  const ring = tone === "attn" && !quiet ? "animate-ring" : "";
+export function Dot({ tone }: { tone: Tone | "off" }) {
+  const color = tone === "off" ? "text-faint" : toneText[tone];
   return (
-    <span aria-hidden className={`inline-block size-2 shrink-0 rounded-full ${color} ${ring}`} />
+    <span
+      aria-hidden
+      className={`inline-block size-1.5 shrink-0 rounded-full bg-current ${color}`}
+    />
   );
 }
 
@@ -24,12 +22,13 @@ export function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
-export type ButtonLook = "primary" | "secondary" | "quiet";
+export type ButtonLook = "primary" | "secondary" | "quiet" | "warning";
 
 export const buttonClass = (look: ButtonLook = "secondary") =>
-  `inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-[9px] border px-3.5 font-medium text-[13.5px] transition-colors duration-150 disabled:opacity-50 ${
+  `inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-md border px-3.5 font-medium text-[13.5px] transition-colors duration-150 disabled:opacity-50 ${
     {
-      primary: "border-transparent bg-attn text-on-attn hover:bg-attn/85",
+      primary: "border-transparent bg-ink text-ground hover:bg-ink/90",
+      warning: "border-transparent bg-attn text-on-attn hover:bg-attn/85",
       secondary: "border-ink/14 bg-ink/4 hover:border-ink/25 hover:bg-ink/8",
       quiet: "border-transparent text-dim hover:bg-ink/6 hover:text-ink",
     }[look]
@@ -70,4 +69,4 @@ export function Button({
 
 // inputClass styles every text field.
 export const inputClass =
-  "h-[38px] rounded-[9px] border border-ink/14 bg-ground/60 px-3 text-ink outline-none placeholder:text-faint focus:border-run";
+  "h-[38px] rounded-md border border-ink/14 bg-ground/60 px-3 text-ink outline-none placeholder:text-faint focus:border-run";

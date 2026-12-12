@@ -46,7 +46,7 @@ export function createFleetStore(client: Client<typeof FleetService>, { now, sle
       } catch (error) {
         const refused = ConnectError.from(error);
         if (refused.code === Code.Unauthenticated) {
-          set({ status: "signed-out", reason: refused.rawMessage });
+          set({ fleet: undefined, status: "signed-out", reason: refused.rawMessage });
           return;
         }
         // Every other failure looks the same to a viewer: the control plane is unreachable for now.

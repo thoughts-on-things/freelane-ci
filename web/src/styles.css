@@ -2,18 +2,18 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* Nine colors and a few motions. Everything else is built from these. */
 @theme {
   --color-*: initial;
-  --color-ink: #ecedee;
-  --color-dim: #a1a4aa;
-  --color-faint: #7d8188;
-  --color-ground: #0b0c0e;
-  --color-raised: #121418;
-  --color-line: rgb(255 255 255 / 0.08);
-  --color-attn: #f2c46d;
-  --color-run: #7db3ff;
-  --color-ok: #8fe0b8;
+  --color-ink: #ecece9;
+  --color-dim: #b4b5b3;
+  --color-faint: #949693;
+  --color-ground: #111212;
+  --color-raised: #191a1a;
+  --color-line: rgb(255 255 255 / 0.105);
+  --color-attn: #e9b577;
+  --color-fail: #ed9289;
+  --color-run: #b4d988;
+  --color-ok: #87c4b4;
   --color-on-attn: #17130a;
 
   --font-*: initial;
@@ -21,22 +21,13 @@
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
 
   --ease-out-expo: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --animate-rise: rise 500ms var(--ease-out-expo) both;
-  --animate-ring: ring 2.2s ease-out infinite;
+  --animate-rise: rise 180ms var(--ease-out-expo) both;
   --animate-spin: spin 900ms linear infinite;
 
   @keyframes rise {
     from {
       opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-  @keyframes ring {
-    from {
-      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 50%, transparent);
-    }
-    to {
-      box-shadow: 0 0 0 8px transparent;
+      transform: translateY(2px);
     }
   }
   @keyframes spin {
@@ -53,6 +44,13 @@
     color-scheme: dark;
     font: 400 14px / 1.5 var(--font-sans);
     -webkit-font-smoothing: antialiased;
+  }
+  body {
+    overflow-wrap: anywhere;
+  }
+  button:enabled,
+  a {
+    cursor: pointer;
   }
   ::selection {
     background: color-mix(in srgb, var(--color-run) 35%, transparent);
@@ -78,14 +76,14 @@
 
 /* Glass is only for what floats over the page: the top bar, sheets and menus. */
 @utility glass {
-  background: rgb(20 22 26 / 0.86);
+  background: rgb(17 18 18 / 0.96);
   backdrop-filter: blur(24px) saturate(150%);
 }
 
 /* A card is the one container: a hairline box a shade above the ground. */
 @utility card {
   border: 1px solid var(--color-line);
-  border-radius: 14px;
+  border-radius: 8px;
   background: rgb(255 255 255 / 0.025);
 }
 
@@ -98,34 +96,10 @@
   );
 }
 
-/* Sweep is a running job's moving edge: work in progress with no known end. */
-@utility sweep {
-  position: relative;
-  overflow: hidden;
-  &::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, currentColor, transparent);
-    animation: sweep 1.8s var(--ease-out-expo) infinite;
-  }
-}
-
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
-
-/* Rows rise one after another. Browsers without sibling-index() show them together. */
-@utility stagger {
-  & > * {
-    animation-delay: calc((sibling-index() - 1) * 40ms);
-  }
+/* One tooltip per hovered or focused job, even in a full day of history. */
+.timeline-bar:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  @apply pointer-events-none absolute top-full z-10 mt-1.5 w-max max-w-[min(230px,48vw)] rounded-md border border-ink/14 bg-raised px-3 py-2 text-[12.5px] shadow-xl;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -138,33 +112,8 @@
   }
 }
 
-/* Travel moves a dot along a connector, for work flowing through it. */
-@utility travel {
-  position: relative;
-  &::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 0;
-    width: 6px;
-    height: 6px;
-    margin-top: -3px;
-    border-radius: 50%;
-    background: currentColor;
-    animation: travel 1.6s linear infinite;
-  }
-}
-
-@keyframes travel {
-  from {
-    left: 0;
-    opacity: 0;
-  }
-  20% {
-    opacity: 1;
-  }
-  to {
-    left: calc(100% - 6px);
-    opacity: 0;
-  }
+@utility shell {
+  width: min(100%, 1320px);
+  margin-inline: auto;
+  padding-inline: clamp(14px, 3.5vw, 48px);
 }

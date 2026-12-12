@@ -1,4 +1,4 @@
-import { ConnectError } from "@connectrpc/connect";
+import { Link, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { agentsClient } from "../api";
 import {
@@ -8,330 +8,263 @@ import {
   clock,
   count,
   type HourShare,
+  inventory,
   machinesFor,
   machinesVerdict,
-  mergeJobs,
   ms,
-  slots,
+  poolResources,
+  type Slot,
 } from "../fleet/derive";
 import type { Agent, Pool } from "../gen/freelane/v1/fleet_pb";
 import { useLive } from "../live";
-import { Button, buttonClass, Dot } from "../ui/atoms";
-import { Modal } from "../ui/Modal";
-import { Page, Section } from "../ui/Page";
+import { Dot } from "../ui/atoms";
+import { Confirm } from "../ui/Modal";
+import { AddMachineButton, Page, Section } from "../ui/Page";
+import { Chassis } from "../views/Chassis";
 import { useHistory } from "../views/history";
-import { SlotCell } from "../views/Slots";
+import { SlotList } from "../views/Slots";
 
-const day = 24 * 3_600_000;
-const explainerKey = "freelane.explainer.hidden";
-
-const steps = [
-  ["A workflow asks for a label", "runs-on: linux in a job picks the label linux."],
-  [
-    "The label's pool queues it",
-    "Each label in pools.yaml sets the arch, size and how many run at once.",
-  ],
-  [
-    "A machine with a free slot runs it",
-    "Machines run the Freelane agent. Each slot is one job, in a fresh container.",
-  ],
-] as const;
-
-function Explainer() {
-  const [hidden, setHidden] = useState(() => localStorage.getItem(explainerKey) === "1");
-  if (hidden) return null;
-  return (
-    <section
-      aria-label="How a job reaches a machine"
-      className="card flex animate-rise flex-col gap-4 px-6 py-5"
-    >
-      <div className="flex items-center gap-3">
-        <h2 className="font-semibold text-[15px]">How a job reaches a machine</h2>
-        <button
-          type="button"
-          className="ml-auto h-7 rounded-[7px] border border-ink/14 px-2.5 text-[12.5px] text-dim hover:text-ink"
-          onClick={() => {
-            localStorage.setItem(explainerKey, "1");
-            setHidden(true);
-          }}
-        >
-          Hide
-        </button>
-      </div>
-      <ol className="flex flex-wrap gap-7">
-        {steps.map(([title, text], i) => (
-          <li key={title} className="flex flex-[1_1_220px] gap-3.5">
-            <span className="num grid size-[26px] shrink-0 place-items-center rounded-full border border-ink/18 text-[12px] text-dim">
-              {i + 1}
-            </span>
-            <div>
-              <div className="font-medium">{title}</div>
-              <div className="text-[13px] text-dim">{text}</div>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-function LabelCard({ pool }: { pool: Pool }) {
+function LabelRow({ pool, selected }: { pool: Pool; selected: boolean }) {
   const { fleet, session, addMachine } = useLive();
   const machines = machinesFor(fleet, pool.name);
   const running = busy(fleet, pool.name);
   const max = capacity(fleet, pool.name);
-  const cpus = Number(pool.nanoCpus) / 1e9;
-  const memory = Number(pool.memoryBytes) / 2 ** 30;
-  const attn = machines.length === 0 || !pool.listening;
+  const { cpu, memory } = poolResources(pool);
   return (
     <article
       aria-label={pool.name}
-      className={`card flex flex-col gap-3.5 px-6 py-5 ${attn ? "border-attn/38" : ""}`}
+      className={`grid gap-3 px-5 py-4 text-[13px] sm:grid-cols-[1fr_1fr_1fr_1.4fr] sm:items-center ${selected ? "bg-run/5" : ""}`}
     >
-      <div className="flex items-center gap-2.5">
-        <span className="num text-[16px]">{pool.name}</span>
-        <span
-          className={`ml-auto flex items-center gap-2 text-[12.5px] ${pool.listening ? (pool.waiting ? "text-attn" : "text-ok") : "text-attn"}`}
+      <div className="min-w-0">
+        <Link
+          to="/machines"
+          search={{ label: pool.name }}
+          className="num font-medium underline decoration-ink/25 underline-offset-4 hover:decoration-ink"
         >
-          <Dot tone={pool.listening ? (pool.waiting ? "attn" : "ok") : "attn"} />
+          {pool.name}
+        </Link>
+        <p className="mt-1 flex items-center gap-2 text-[12px] text-dim">
+          <Dot tone={pool.listening && !pool.waiting ? "ok" : "attn"} />
           {!pool.listening
-            ? "GitHub isn't sending jobs"
+            ? "Listener offline"
             : pool.waiting
               ? `${count(pool.waiting, "job")} waiting`
-              : "Listening on GitHub"}
-        </span>
-      </div>
-      <dl className="grid grid-cols-3 gap-3 text-[13px]">
-        <div>
-          <dt className="text-[12px] text-faint">Architecture</dt>
-          <dd>{pool.arch}</dd>
-        </div>
-        <div>
-          <dt className="text-[12px] text-faint">Each job gets</dt>
-          <dd>{cpus ? `${cpus} CPU · ${memory} GB` : "No limit"}</dd>
-        </div>
-        <div>
-          <dt className="text-[12px] text-faint">At once</dt>
-          <dd>up to {pool.maxRunners}</dd>
-        </div>
-      </dl>
-      <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-ink/7">
-        <div
-          className="h-full bg-run transition-[width] duration-700"
-          style={{ width: `${max ? (running / max) * 100 : 0}%` }}
-        />
-      </div>
-      {machines.length > 0 ? (
-        <p className="text-[13px] text-dim">
-          {running} of {max} running on {machines.map((m) => m.name).join(", ")}
-          {max < pool.maxRunners ? `. Machine slots allow ${max} of its ${pool.maxRunners}.` : "."}
+              : "Listening"}
         </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-3 text-[13px] text-dim">
-          No machine runs this label.
-          {session?.admin && (
-            <button
-              type="button"
-              className="ml-auto text-run hover:underline"
-              onClick={() => addMachine(pool.name)}
-            >
-              Add an {pool.arch} machine →
-            </button>
-          )}
-        </div>
-      )}
+      </div>
+      <div>
+        <p>{pool.arch}</p>
+        <p className="mt-1 text-[12px] text-faint">
+          {[cpu && `${cpu} CPU`, memory && `${memory} GiB`].filter(Boolean).join(" · ") ||
+            "No resource limit"}
+        </p>
+      </div>
+      <div>
+        <span className="num">
+          {running} / {max}
+        </span>{" "}
+        running
+        <p className="mt-1 text-[12px] text-faint">Limit {pool.maxRunners}</p>
+      </div>
+      <div className="min-w-0 text-dim">
+        {machines.length ? (
+          machines.map((a) => a.name).join(", ")
+        ) : (
+          <>
+            <p className="text-attn">No machine runs this label.</p>
+            {session?.admin && (
+              <button
+                type="button"
+                onClick={() => addMachine(pool.name)}
+                className="mt-1 hover:underline"
+              >
+                Add an {pool.arch} machine →
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </article>
   );
 }
 
 function BusyChart({ hours }: { hours: HourShare[] }) {
-  const share = hours.reduce((n, h) => n + h.share, 0) / (hours.length || 1);
+  const share = hours.reduce((sum, h) => sum + h.share, 0) / hours.length;
   return (
-    <div className="flex items-center gap-2.5 text-[12px] text-faint">
-      <span>Busy, last 24h</span>
-      <div aria-hidden className="flex h-[22px] flex-1 items-end gap-0.5">
+    <div className="text-[12px] text-faint">
+      <div className="flex justify-between gap-3">
+        Slot utilization · 24h <span className="num text-ink">{Math.round(share * 100)}%</span>
+      </div>
+      <div className="mt-2 flex h-10 items-end gap-0.5">
         {hours.map((h) => (
           <span
             key={h.from}
+            title={`${clock(h.from)} · ${Math.round(h.share * 100)}% busy`}
             className="flex-1 rounded-[1px] bg-run"
-            style={{ height: `${Math.max(2, h.share * 22)}px`, opacity: 0.3 + h.share * 0.7 }}
+            style={{ height: `max(2px,${h.share * 100}%)`, opacity: 0.22 + h.share * 0.78 }}
           />
         ))}
       </div>
-      <span className="num">{Math.round(share * 100)}%</span>
     </div>
   );
 }
 
-function MachineCard({
+function MachineRow({
   agent,
+  bays,
   hours,
   onRemove,
 }: {
   agent: Agent;
+  bays: Slot[];
   hours?: HourShare[];
   onRemove?: () => void;
 }) {
-  const { fleet, now } = useLive();
+  const [highlight, setHighlight] = useState<number>();
+  const added = ms(agent.createdAt);
   return (
-    <article aria-label={agent.name} className="card flex flex-col gap-3.5 px-6 py-5">
-      <div className="flex items-center gap-2.5">
-        <span className="font-medium text-[16px]">{agent.name}</span>
-        <span
-          className={`flex items-center gap-2 text-[12.5px] ${agent.online ? "text-ok" : "text-attn"}`}
-        >
-          <Dot tone={agent.online ? "ok" : "attn"} />
-          {agent.online
-            ? "Online"
-            : agent.lastSeenAt
-              ? `Offline since ${clock(ms(agent.lastSeenAt))}`
-              : "Never connected"}
-        </span>
-        {onRemove && (
-          <button
-            type="button"
-            aria-label={`Remove ${agent.name}`}
-            className="ml-auto text-[12.5px] text-dim hover:text-attn"
-            onClick={onRemove}
-          >
-            Remove
-          </button>
-        )}
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-dim">
-        {agent.arch && <span>{agent.arch}</span>}
-        <span>
-          runs <code>{agent.pools.join(", ")}</code>
-        </span>
-        {agent.cache && <span>cache on</span>}
-        {agent.version && <span className="num">agent {agent.version}</span>}
-        <span>
-          added{" "}
-          {new Date(ms(agent.createdAt) ?? now).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          })}
-        </span>
-      </div>
-      {agent.online && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2.5">
-          {slots(fleet, agent).map((slot, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a slot is a position on the machine
-            <SlotCell key={i} slot={slot} now={now} detail />
-          ))}
+    <article
+      aria-label={agent.name}
+      className="grid items-center gap-x-7 gap-y-4 px-5 py-5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)]"
+    >
+      <div className="flex min-w-0 items-center gap-4">
+        <div className="-mt-4 w-[32%] max-w-[142px] shrink-0">
+          <Chassis online={agent.online} slots={bays} highlight={highlight} />
         </div>
+        <div className="min-w-0">
+          <h3 className="font-medium text-[16px]">{agent.name}</h3>
+          <p className="mt-1 flex items-center gap-2 text-[12.5px] text-dim">
+            <Dot tone={agent.online ? "ok" : "attn"} />
+            {agent.online
+              ? "Online"
+              : agent.lastSeenAt
+                ? `Offline since ${clock(ms(agent.lastSeenAt))}`
+                : "Never connected"}
+          </p>
+          <p className="mt-2 text-[12.5px] text-dim">
+            {[agent.arch, ...agent.pools].filter(Boolean).join(" · ")}
+          </p>
+          <p className="text-[12px] text-faint">
+            {[agent.version, agent.cache ? "Cache on" : "Cache off"].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      </div>
+      {agent.online ? (
+        <div className="min-w-0">
+          <div className="flex items-center justify-between gap-2 border-line border-b pb-2 text-[12px] text-faint">
+            <span>Job slots</span>
+            <span className="num">
+              {bays.filter((b) => b.kind === "free").length} free / {bays.length}
+            </span>
+          </div>
+          <SlotList slots={bays} detail highlight={setHighlight} />
+        </div>
+      ) : (
+        <p className="text-[13px] text-dim">No slots available. Check the agent on this machine.</p>
       )}
-      {hours && <BusyChart hours={hours} />}
+      <div className="flex min-w-0 flex-col gap-4 sm:col-span-2 lg:col-span-1">
+        {hours && <BusyChart hours={hours} />}
+        <div className="flex items-center justify-between gap-2 text-[12px] text-faint">
+          {added !== undefined && (
+            <span>
+              Added{" "}
+              {new Date(added).toLocaleDateString(undefined, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })}
+            </span>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              className="ml-auto text-dim hover:text-attn"
+              aria-label={`Remove ${agent.name}`}
+              onClick={onRemove}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
     </article>
   );
 }
 
-// Machines answers: what runs my jobs, is there room, and is every machine healthy?
 export function MachinesPage() {
-  const { fleet, now, session, addMachine } = useLive();
-  // Only admins add and remove machines: an enrolled machine gets the org's jobs and their secrets.
-  const admin = session?.admin ?? false;
+  const { fleet, session } = useLive();
+  const { machine, label } = useSearch({ from: "/machines" });
   const [removing, setRemoving] = useState<Agent>();
-  const history = useHistory(day);
-  const jobs = history.jobs && mergeJobs(history.jobs, fleet.jobs);
-
+  const history = useHistory(24 * 3_600_000);
+  const machines = inventory(fleet).filter(
+    ({ agent }) => (!machine || agent.id === machine) && (!label || agent.pools.includes(label)),
+  );
+  const jobs = new Map<string, typeof history.jobs>();
+  for (const job of history.jobs) {
+    const list = jobs.get(job.agentId);
+    if (list) list.push(job);
+    else jobs.set(job.agentId, [job]);
+  }
   return (
-    <Page
-      verdict={machinesVerdict(fleet)}
-      actions={
-        admin && (
-          <Button look="primary" onClick={() => addMachine()}>
-            Add machine
-          </Button>
-        )
-      }
-    >
-      <Explainer />
-      <Section title="Labels" hint="From pools.yaml on the control plane. Change them there.">
-        <div className="grid gap-4 md:grid-cols-2">
-          {fleet.pools.map((pool) => (
-            <LabelCard key={pool.name} pool={pool} />
-          ))}
-        </div>
-        {fleet.pools.length === 0 && (
-          <p className="text-dim">No labels yet. Define them in pools.yaml.</p>
-        )}
-      </Section>
+    <Page showStatus={false} verdict={machinesVerdict(fleet)} actions={<AddMachineButton />}>
       <Section
         title="Machines"
-        hint="Computers running the Freelane agent. They dial out, so nothing is exposed."
+        hint={label ? `Serving ${label}` : undefined}
+        aside={
+          machine || label ? (
+            <Link to="/machines" className="text-[13px] text-dim hover:underline">
+              Show all machines
+            </Link>
+          ) : undefined
+        }
       >
-        <div className="grid gap-4 md:grid-cols-2">
-          {fleet.agents.map((agent) => (
-            <MachineCard
+        <div className="card divide-y divide-line">
+          {history.error && (
+            <p role="alert" className="px-5 py-3 text-attn">
+              Couldn’t refresh utilization. {history.error}
+            </p>
+          )}
+          {machines.map(({ agent, bays }) => (
+            <MachineRow
               key={agent.id}
               agent={agent}
-              hours={jobs && busyByHour(jobs, agent, now)}
-              onRemove={admin ? () => setRemoving(agent) : undefined}
+              bays={bays}
+              hours={
+                history.loaded
+                  ? busyByHour(jobs.get(agent.id) ?? [], agent, history.now)
+                  : undefined
+              }
+              onRemove={session?.admin ? () => setRemoving(agent) : undefined}
             />
           ))}
-          {admin && (
-            <button
-              type="button"
-              onClick={() => addMachine()}
-              className="card flex min-h-[160px] flex-col items-start justify-center gap-1.5 border-[1.5px] border-attn/45 border-dashed bg-attn/3 px-6 py-5 text-left transition-colors hover:bg-attn/6"
-            >
-              <span className="font-medium text-[16px] text-attn">+ Add a machine</span>
-              <span className="max-w-[380px] text-[13px] text-dim">
-                Any Linux computer with Docker works.
-              </span>
-            </button>
+          {!machines.length && (
+            <p className="p-5 text-dim">
+              {machine || label
+                ? "No machines match this selection."
+                : "No machines connected yet."}
+            </p>
           )}
         </div>
-        {!admin && fleet.agents.length === 0 && (
-          <p className="text-dim">No machines yet. An admin adds them.</p>
-        )}
       </Section>
-      <RemoveDialog agent={removing} onClose={() => setRemoving(undefined)} />
+      <Section title="Labels" hint="Select a label to see its machines. Edit limits in pools.yaml.">
+        <div className="card divide-y divide-line">
+          {fleet.pools.map((pool) => (
+            <LabelRow key={pool.name} pool={pool} selected={label === pool.name} />
+          ))}
+          {!fleet.pools.length && <p className="p-5 text-dim">No labels configured.</p>}
+        </div>
+      </Section>
+      {session?.admin && removing && (
+        <Confirm
+          title={`Remove ${removing.name}?`}
+          action="Remove"
+          onClose={() => setRemoving(undefined)}
+          onConfirm={() => agentsClient.revokeAgent({ id: removing.id })}
+        >
+          Its credential stops working immediately and the control plane forgets its runners. To
+          reconnect this machine, enroll it again.
+        </Confirm>
+      )}
     </Page>
-  );
-}
-
-function RemoveDialog({ agent, onClose }: { agent?: Agent; onClose: () => void }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const close = () => {
-    setError("");
-    onClose();
-  };
-
-  async function remove() {
-    if (!agent) return;
-    setBusy(true);
-    try {
-      await agentsClient.revokeAgent({ id: agent.id });
-      close();
-    } catch (e) {
-      setError(ConnectError.from(e).rawMessage);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      open={agent !== undefined}
-      onOpenChange={(open) => !open && close()}
-      title={`Remove ${agent?.name ?? ""}?`}
-    >
-      <p className="text-dim">
-        Its credential stops working at once and the control plane forgets its runners. To bring the
-        machine back, add it again.
-      </p>
-      {error && <p className="text-attn">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" className={buttonClass()} onClick={close}>
-          Keep it
-        </button>
-        <button type="button" disabled={busy} className={buttonClass("primary")} onClick={remove}>
-          Remove
-        </button>
-      </div>
-    </Modal>
   );
 }
