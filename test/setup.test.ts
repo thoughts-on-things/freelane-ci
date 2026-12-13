@@ -110,3 +110,27 @@ describe("setupGitHubActions", () => {
     expect(readFileSync(second, "utf8")).toContain("release-build");
   });
 });
+
+describe("setupGitHubActions with workstations", () => {
+  it("routes free minutes first, then the actor's own computers, with paid minutes as the fallback", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "freelane-setup-"));
+    const workflow = join(cwd, "ci.yml");
+    writeFileSync(workflow, "jobs:\n  test:\n    runs-on: macos-26\n    steps:\n      - run: make\n");
+
+    setupGitHubActions({ cwd, githubPlan: "team", providers: ["github"], workstations: "https://ci.example.com/", workflows: [workflow] });
+    const config = loadConfig(join(cwd, ".freelane.yml"));
+
+    expect(config.providers.workstations).toEqual({ kind: "self_hosted", workstations: true, freelane_url: "https://ci.example.com" });
+    expect(config.jobs.test).toMatchObject({ os: "macos", os_version: "26", providers: ["github", "workstations"] });
+    expect(config.defaults?.fallback?.providers).toEqual(["github"]);
+    // Asking the control plane takes the workflow's OIDC token.
+    expect(readFileSync(workflow, "utf8")).toContain("permissions:\n  contents: read\n  actions: read\n  id-token: write\n");
+  });
+
+  it("refuses an address that isn't https", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "freelane-setup-"));
+    const workflow = join(cwd, "ci.yml");
+    writeFileSync(workflow, "jobs:\n  test:\n    runs-on: ubuntu-latest\n");
+    expect(() => setupGitHubActions({ cwd, workstations: "http://ci.example.com", workflows: [workflow] })).toThrow("--workstations");
+  });
+});

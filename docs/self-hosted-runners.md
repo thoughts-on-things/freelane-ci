@@ -35,6 +35,9 @@ Create an App owned by your organization with these permissions:
 - **Organization: Members** read, to check that people signing in to the
   dashboard belong to the org.
 - **Repository: Metadata** read (always on).
+- With [workstations](workstations.md): **Repository: Actions** and
+  **Repository: Pull requests** read, to check who started each job before a
+  workstation takes it.
 
 Under **Identifying and authorizing users**, set the callback URL to your
 dashboard's address plus `/auth/callback`, for example
@@ -216,11 +219,11 @@ elsewhere.
 - Jobs can use sudo inside the runner container. The container is
   unprivileged, so this doesn't give host root, but don't add privileged mode
   or host mounts.
-- Agents run Linux runner containers only. macOS can't run in a container, so
-  a Mac can't be a Freelane machine. To route jobs to Macs you run, register
-  their runners yourself and use a `kind: self_hosted` provider with
-  `os: macos` and `runners_token` (see
-  [Providers](providers.md#self-hosted)).
+- Server agents run Linux runner containers only. For macOS and Windows jobs
+  on computers people own, use [workstations](workstations.md), which run each
+  job in a fresh VM. To route jobs to Macs you manage yourself, register their
+  runners and use a `kind: self_hosted` provider with `os: macos` and
+  `runners_token` (see [Providers](providers.md#self-hosted)).
 - A job queued for a pool waits for it. When no agent serving the pool is
   online, the dashboard says so and the router stops sending new jobs, but it
   can't move a job that's already waiting.

@@ -3,15 +3,28 @@ syntax = "proto3";
 package freelane.v1;
 
 import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1";
 
 // AgentService is how a node agent talks to the control plane. The agent opens
-// every connection, so a node needs no open ports. Every call but Enroll
-// carries the agent's credential as a bearer token.
+// every connection, so a node needs no open ports. Every call carries the
+// agent's credential as a bearer token, except Enroll and the two device login
+// calls, which are how an agent gets one.
 service AgentService {
   // Enroll trades a single-use enrollment token for the agent's credential.
   rpc Enroll(EnrollRequest) returns (EnrollResponse) {}
+  // StartDeviceLogin begins enrolling a workstation: its owner approves the
+  // returned user code in the dashboard, which makes the machine theirs.
+  rpc StartDeviceLogin(StartDeviceLoginRequest) returns (StartDeviceLoginResponse) {}
+  // FinishDeviceLogin trades an approved device code for the workstation's
+  // credential. It answers pending until the owner approves.
+  rpc FinishDeviceLogin(FinishDeviceLoginRequest) returns (FinishDeviceLoginResponse) {}
+  // SetPause stops a workstation getting new jobs until a time; an unset
+  // time resumes it. Servers can't pause.
+  rpc SetPause(SetPauseRequest) returns (SetPauseResponse) {}
+  // GetSelf describes the calling agent as the control plane sees it.
+  rpc GetSelf(GetSelfRequest) returns (GetSelfResponse) {}
   // Connect announces the agent and streams the commands it must carry out.
   // The stream stays open; the agent reconnects whenever it ends.
   rpc Connect(ConnectRequest) returns (stream ConnectResponse) {}
@@ -37,6 +50,62 @@ message EnrollResponse {
   string credential = 3;
 }
 
+message StartDeviceLoginRequest {
+  // The machine's host name, which its agent name starts from.
+  string host = 1;
+  // GOOS and GOARCH of the machine, shown to the owner who approves it.
+  string os = 2;
+  string arch = 3;
+}
+
+message StartDeviceLoginResponse {
+  // Secret: only the machine that started the login holds it.
+  string device_code = 1;
+  // What the owner checks and approves, such as WDJB-MJHT.
+  string user_code = 2;
+  // The dashboard page that approves user_code.
+  string verify_url = 3;
+  google.protobuf.Duration poll_every = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+message FinishDeviceLoginRequest {
+  string device_code = 1;
+}
+
+message FinishDeviceLoginResponse {
+  // True until the owner approves; poll again after poll_every.
+  bool pending = 1;
+  string agent_id = 2;
+  string name = 3;
+  // Shown once. The control plane keeps only its hash.
+  string credential = 4;
+  // The GitHub login of the owner, whose jobs alone the workstation runs.
+  string owner = 5;
+}
+
+message SetPauseRequest {
+  // Unset resumes the workstation.
+  google.protobuf.Timestamp until = 1;
+}
+
+message SetPauseResponse {}
+
+message GetSelfRequest {}
+
+message GetSelfResponse {
+  string name = 1;
+  // Empty for servers.
+  string owner = 2;
+  // Whether the agent reported recently.
+  bool online = 3;
+  // Unset unless paused.
+  google.protobuf.Timestamp paused_until = 4;
+  Away away = 5;
+  // The pools it serves: a workstation's are its owner's runs-on labels.
+  repeated string pools = 6;
+}
+
 message ConnectRequest {
   // GOARCH of the host, such as amd64 or arm64.
   string arch = 1;
@@ -47,6 +116,19 @@ message ConnectRequest {
   string version = 4;
   // Whether the agent serves the actions cache to its runners.
   bool cache = 5;
+  // Workstations name the guests they can start instead of pools; the control
+  // plane gives each its owner's pool for that platform.
+  repeated Platform platforms = 6;
+}
+
+// Platform is a kind of guest a workstation starts, one per job.
+message Platform {
+  // linux, macos or windows. Guests run on the host's architecture.
+  string os = 1;
+  // The guest image's OS version, such as 26 (macOS) or 24.04 (Ubuntu).
+  string os_version = 2;
+  // How many of these guests run at once, within the agent's slots.
+  int32 slots = 3;
 }
 
 message ConnectResponse {
@@ -66,6 +148,11 @@ message StartRunner {
   string image = 4;
   int64 nano_cpus = 5;
   int64 memory_bytes = 6;
+  // linux, macos or windows: which guest runs it.
+  string os = 7;
+  // A workstation's owner, the only GitHub login whose jobs the runner may run.
+  // Empty on servers.
+  string owner = 8;
 }
 
 message RemoveRunner {
@@ -86,6 +173,17 @@ message ReportRequest {
   // Runners the agent is still starting, such as while it pulls their image.
   // A starting runner the agent doesn't mention lost its start command.
   repeated string starting = 3;
+  // Why a workstation takes no new jobs now. Unspecified when it does.
+  Away away = 4;
+}
+
+// Away is why a workstation takes no new jobs; its running jobs carry on.
+enum Away {
+  AWAY_UNSPECIFIED = 0;
+  // Running on battery, and its owner only lends it while plugged in.
+  AWAY_ON_BATTERY = 1;
+  // Someone is using it, and its owner only lends it while idle.
+  AWAY_IN_USE = 2;
 }
 
 message ReportResponse {

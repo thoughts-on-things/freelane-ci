@@ -5,6 +5,7 @@
 package docker
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
 	"context"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thoughts-on-things/freelane-ci/internal/engine"
+	"github.com/thoughts-on-things/freelane-ci/internal/guard"
 	"github.com/thoughts-on-things/freelane-ci/internal/protocol"
 )
 
@@ -37,25 +40,6 @@ type Config struct {
 	Env []string
 }
 
-// Runner is a container to start.
-type Runner struct {
-	Name      string
-	Pool      string
-	Image     string
-	JITConfig string
-	// NanoCPUs and Memory cap the runner. Zero means no limit.
-	NanoCPUs int64
-	Memory   int64
-}
-
-// Container is a runner container that exists on the node.
-type Container struct {
-	Name string
-	Pool string
-	// Addr is the container's IP on the runners' network, empty until it runs.
-	Addr string
-}
-
 // Engine runs runners through the Docker Engine API.
 type Engine struct {
 	client *http.Client
@@ -68,13 +52,56 @@ func New(client *http.Client, base string, cfg Config) *Engine {
 	return &Engine{client: client, base: strings.TrimSuffix(base, "/"), cfg: cfg}
 }
 
-// UnixClient returns an HTTP client that dials the Engine's unix socket. Pair it with base "http://docker".
-func UnixClient(socket string) *http.Client {
+// Client returns an HTTP client that dials the Engine at host, a DOCKER_HOST
+// value: unix:///path/to/docker.sock, or npipe:////./pipe/name on Windows.
+// Pair it with base "http://docker".
+func Client(host string) (*http.Client, error) {
+	dial, err := dialer(host)
+	if err != nil {
+		return nil, err
+	}
 	return &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-		},
-	}}
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+	}}, nil
+}
+
+func unixDialer(socket string) func(context.Context) (net.Conn, error) {
+	return func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}
+}
+
+// hookDir is where the owner hook goes in a workstation's runner container:
+// outside the runner's home, owned by root, so jobs can't change it.
+const hookDir = "freelane"
+
+// hookArchive is a tar of the owner hook, for the Engine to unpack at /.
+func hookArchive(owner string) (path string, archive []byte, err error) {
+	name, body, err := guard.Hook("linux", owner)
+	if err != nil {
+		return "", nil, err
+	}
+	var out bytes.Buffer
+	w := tar.NewWriter(&out)
+	err = errors.Join(
+		w.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: hookDir + "/", Mode: 0o755}),
+		w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: hookDir + "/" + name, Mode: 0o755, Size: int64(len(body))}),
+	)
+	if err == nil {
+		_, err = w.Write(body)
+	}
+	if err = errors.Join(err, w.Close()); err != nil {
+		return "", nil, fmt.Errorf("packing the owner hook: %w", err)
+	}
+	return "/" + hookDir + "/" + name, out.Bytes(), nil
+}
+
+// Ping checks that the Engine answers.
+func (e *Engine) Ping(ctx context.Context) error {
+	if err := e.do(ctx, http.MethodGet, "/_ping", nil, nil, nil); err != nil {
+		return fmt.Errorf("reaching the Docker Engine: %w", err)
+	}
+	return nil
 }
 
 // pull fetches an image.
@@ -98,14 +125,23 @@ func (e *Engine) pull(ctx context.Context, image string) error {
 
 // Start creates and starts an unprivileged container that removes itself on
 // exit, pulling its image first when the node doesn't have it.
-func (e *Engine) Start(ctx context.Context, r Runner) error {
+func (e *Engine) Start(ctx context.Context, r engine.Runner) error {
 	if !protocol.RunnerName.MatchString(r.Name) {
 		return fmt.Errorf("refusing to start %q: not a runner name", r.Name)
 	}
+	// The entrypoint unsets the JIT config before the job starts.
+	env := append([]string{"FREELANE_JIT_CONFIG=" + r.JITConfig}, e.cfg.Env...)
+	var hook []byte
+	if r.Owner != "" {
+		path, archive, err := hookArchive(r.Owner)
+		if err != nil {
+			return fmt.Errorf("refusing to start %s: %w", r.Name, err)
+		}
+		env, hook = append(env, guard.HookVariable+"="+path), archive
+	}
 	spec := map[string]any{
 		"Image": r.Image,
-		// The entrypoint unsets the JIT config before the job starts.
-		"Env": append([]string{"FREELANE_JIT_CONFIG=" + r.JITConfig}, e.cfg.Env...),
+		"Env":   env,
 		"Labels": map[string]string{
 			agentLabel: e.cfg.Agent,
 			poolLabel:  r.Pool,
@@ -134,7 +170,13 @@ func (e *Engine) Start(ctx context.Context, r Runner) error {
 	if err != nil {
 		return fmt.Errorf("creating container %s: %w", r.Name, err)
 	}
-	if err := e.do(ctx, http.MethodPost, "/containers/"+r.Name+"/start", nil, nil, nil); err != nil {
+	if hook != nil {
+		err = e.do(ctx, http.MethodPut, "/containers/"+r.Name+"/archive", url.Values{"path": {"/"}}, bytes.NewReader(hook), nil)
+	}
+	if err == nil {
+		err = e.do(ctx, http.MethodPost, "/containers/"+r.Name+"/start", nil, nil, nil)
+	}
+	if err != nil {
 		// A created container that never started isn't auto-removed, so clean
 		// it up even when ctx was canceled by shutdown.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -178,7 +220,7 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 }
 
 // List returns every container of this agent, running or not.
-func (e *Engine) List(ctx context.Context) ([]Container, error) {
+func (e *Engine) List(ctx context.Context) ([]engine.Container, error) {
 	filters, err := json.Marshal(map[string][]string{"label": {agentLabel + "=" + e.cfg.Agent}})
 	if err != nil {
 		return nil, fmt.Errorf("encoding filters: %w", err)
@@ -196,12 +238,12 @@ func (e *Engine) List(ctx context.Context) ([]Container, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing containers: %w", err)
 	}
-	out := make([]Container, 0, len(containers))
+	out := make([]engine.Container, 0, len(containers))
 	for _, c := range containers {
 		if len(c.Names) == 0 {
 			continue
 		}
-		out = append(out, Container{
+		out = append(out, engine.Container{
 			Name: strings.TrimPrefix(c.Names[0], "/"),
 			Pool: c.Labels[poolLabel],
 			Addr: c.NetworkSettings.Networks[e.network()].IPAddress,
@@ -228,15 +270,17 @@ func (e statusError) Error() string {
 }
 
 // do sends a request, passes a successful response body to read (when set), and
-// turns any status of 300 or more into a statusError.
+// turns any status of 300 or more into a statusError. A body that is an
+// io.Reader goes as a tar archive; any other is encoded as JSON.
 func (e *Engine) do(ctx context.Context, method, path string, query url.Values, body any, read func(io.Reader) error) error {
-	var reader io.Reader
-	if body != nil {
+	reader, isTar := body.(io.Reader)
+	contentType := "application/x-tar"
+	if body != nil && !isTar {
 		encoded, err := json.Marshal(body)
 		if err != nil {
 			return fmt.Errorf("encoding request: %w", err)
 		}
-		reader = bytes.NewReader(encoded)
+		reader, contentType = bytes.NewReader(encoded), "application/json"
 	}
 	target := e.base + path
 	if len(query) > 0 {
@@ -247,7 +291,7 @@ func (e *Engine) do(ctx context.Context, method, path string, query url.Values, 
 		return err
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := e.client.Do(req)
 	if err != nil {

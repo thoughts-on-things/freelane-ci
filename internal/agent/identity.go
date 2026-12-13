@@ -34,17 +34,12 @@ type Enroller interface {
 // LoadOrEnroll returns the identity saved in dir, or enrolls with token and
 // saves the result readable only by the agent.
 func LoadOrEnroll(ctx context.Context, enroller Enroller, dir, token string) (Identity, error) {
-	path := filepath.Join(dir, IdentityFile)
-	saved, err := os.ReadFile(path)
+	id, err := LoadIdentity(dir)
 	switch {
 	case err == nil:
-		var id Identity
-		if err := json.Unmarshal(saved, &id); err != nil || id.AgentID == "" || id.Credential == "" {
-			return Identity{}, fmt.Errorf("%s is damaged; delete it and enroll again", path)
-		}
 		return id, nil
 	case !errors.Is(err, fs.ErrNotExist):
-		return Identity{}, fmt.Errorf("reading %s: %w", path, err)
+		return Identity{}, err
 	case token == "":
 		return Identity{}, fmt.Errorf("no identity in %s: set FREELANE_ENROLLMENT_TOKEN to enroll this agent", dir)
 	}
@@ -53,23 +48,47 @@ func LoadOrEnroll(ctx context.Context, enroller Enroller, dir, token string) (Id
 	if err != nil {
 		return Identity{}, fmt.Errorf("enrolling: %w", err)
 	}
-	id := Identity{AgentID: resp.Msg.AgentId, Name: resp.Msg.Name, Credential: resp.Msg.Credential}
-	encoded, err := json.Marshal(id)
+	id = Identity{AgentID: resp.Msg.AgentId, Name: resp.Msg.Name, Credential: resp.Msg.Credential}
+	return id, SaveIdentity(dir, id)
+}
+
+// LoadIdentity returns the identity saved in dir, or fs.ErrNotExist.
+func LoadIdentity(dir string) (Identity, error) {
+	path := filepath.Join(dir, IdentityFile)
+	saved, err := os.ReadFile(path)
 	if err != nil {
-		return Identity{}, fmt.Errorf("encoding identity: %w", err)
+		return Identity{}, err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return Identity{}, fmt.Errorf("creating state directory: %w", err)
-	}
-	// Write then rename, so a crash never leaves half a credential behind.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, encoded, 0o600); err != nil {
-		return Identity{}, fmt.Errorf("saving identity: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return Identity{}, fmt.Errorf("saving identity: %w", err)
+	var id Identity
+	if err := json.Unmarshal(saved, &id); err != nil || id.AgentID == "" || id.Credential == "" {
+		return Identity{}, fmt.Errorf("%s is damaged; delete it and enroll again", path)
 	}
 	return id, nil
+}
+
+// SaveIdentity saves id in dir, readable only by the agent.
+func SaveIdentity(dir string, id Identity) error {
+	encoded, err := json.Marshal(id)
+	if err != nil {
+		return fmt.Errorf("encoding identity: %w", err)
+	}
+	return WriteFile(filepath.Join(dir, IdentityFile), encoded)
+}
+
+// WriteFile writes a file readable only by its owner, creating its directory.
+// It writes then renames, so a crash never leaves half a file behind.
+func WriteFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("saving %s: %w", path, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("saving %s: %w", path, err)
+	}
+	return nil
 }
 
 // NewClient returns an AgentService client that sends credential with every call.

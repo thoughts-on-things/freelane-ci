@@ -46,7 +46,10 @@ function validateProvider(path: string, id: string, provider: ProviderConfig): v
   if (provider.kind !== undefined && provider.kind !== "self_hosted") {
     throw new Error(`${path}: providers.${id}.kind must be self_hosted`);
   }
-  if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
+  if (provider.workstations !== undefined && (provider.kind !== "self_hosted" || provider.freelane_url === undefined)) {
+    throw new Error(`${path}: providers.${id}.workstations needs kind: self_hosted and freelane_url`);
+  }
+  if (provider.kind === "self_hosted" && !provider.workstations && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
     throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
   }
   validateOsVersion(path, `providers.${id}`, provider.os_version);

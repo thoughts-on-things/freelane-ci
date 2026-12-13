@@ -236,10 +236,22 @@ providers:
 For runners you manage yourself, see [Self-hosted runners](self-hosted-runners.md)
 for the runner image.
 
-Macs work the same way, with runners you register yourself: Freelane's agents
-run Linux containers only. Give the provider `os: macos`, `arch: arm64` and the
-`os_version` the Macs run, and pass `runners_token` so Freelane sees which are
-idle.
+Set `workstations: true` with `freelane_url`, and no labels, os or arch, to
+route to the [workstations](workstations.md) of the person who started the
+run: each job goes to one of their computers that runs its OS, version and
+architecture while it has a free slot. Re-runs by someone else skip it.
+
+```yaml
+providers:
+  workstations:
+    kind: self_hosted
+    workstations: true
+    freelane_url: https://ci.example.com
+```
+
+Macs you manage yourself work like any pool, with runners you register: give
+the provider `os: macos`, `arch: arm64` and the `os_version` the Macs run, and
+pass `runners_token` so Freelane sees which are idle.
 
 Example: [examples/freelane-self-hosted.yml](../examples/freelane-self-hosted.yml)
 and [the routed workflow](../examples/github-actions/freelane-self-hosted.yml).

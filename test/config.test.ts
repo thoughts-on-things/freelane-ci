@@ -26,6 +26,16 @@ describe("loadConfig", () => {
     expect(config.jobs.test.os).toBe("linux");
   });
 
+  it("loads workstations only with a Freelane URL", () => {
+    const dir = mkdtempSync(join(tmpdir(), "freelane-"));
+    const path = join(dir, ".freelane.yml");
+    const write = (provider: string) => writeFileSync(path, `version: 1\nproviders:\n  ws:\n${provider}jobs:\n  test:\n    os: linux\n`);
+    write("    kind: self_hosted\n    workstations: true\n    freelane_url: https://ci.example.com\n");
+    expect(loadConfig(path).providers.ws.workstations).toBe(true);
+    write("    kind: self_hosted\n    workstations: true\n");
+    expect(() => loadConfig(path)).toThrow("providers.ws.workstations needs kind: self_hosted and freelane_url");
+  });
+
   it("rejects unknown operating systems", () => {
     const dir = mkdtempSync(join(tmpdir(), "freelane-"));
     const path = join(dir, ".freelane.yml");

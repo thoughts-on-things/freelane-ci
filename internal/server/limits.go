@@ -22,9 +22,13 @@ type Limits struct {
 	// Capacity: the router's capacity reads per client address, before the
 	// OIDC token is checked, and per repository after.
 	Capacity, CapacityRepo *limit.Limiter
-	// Enroll: agent enrollments per address, the agent API's one call
-	// without a credential.
+	// Enroll: agent enrollments and workstation logins per address, which
+	// carry no credential.
 	Enroll *limit.Limiter
+	// DevicePoll: a waiting workstation asking whether it was approved, per address.
+	DevicePoll *limit.Limiter
+	// Download: agent binaries and install scripts per address.
+	Download *limit.Limiter
 }
 
 func newLimits(now func() time.Time) Limits {
@@ -35,6 +39,8 @@ func newLimits(now func() time.Time) Limits {
 		Capacity:     limit.New(limit.Rate{Burst: 60, Every: time.Second}, now),
 		CapacityRepo: limit.New(limit.Rate{Burst: 60, Every: time.Second}, now),
 		Enroll:       limit.New(limit.Rate{Burst: 10, Every: 6 * time.Second}, now),
+		DevicePoll:   limit.New(limit.Rate{Burst: 20, Every: 2 * time.Second}, now),
+		Download:     limit.New(limit.Rate{Burst: 20, Every: 3 * time.Second}, now),
 	}
 }
 

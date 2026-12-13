@@ -37,6 +37,7 @@ export function resolveFreelane(config: FreelaneConfig, jobId: string, context: 
 
 function selectedReason(config: FreelaneConfig, candidate: Candidate): string {
   const id = candidate.option.provider;
+  if (config.providers[id]?.workstations) return `selected ${id}: your own computer is free`;
   if (isSelfHosted(config.providers[id])) return `selected self-hosted ${id} with a free runner`;
   return `selected ${id} within configured free quota`;
 }
@@ -45,7 +46,7 @@ function skippedSelfHosted(config: FreelaneConfig, providerIds: string[], job: J
   const notes = providerIds.flatMap((id) => {
     const provider = config.providers[id];
     if (!provider || provider.enabled === false || !isSelfHosted(provider)) return [];
-    const reason = selfHostedLabels(provider).length ? selfHostedSkipReason(provider, job, context) : "no labels configured";
+    const reason = selfHostedLabels(provider).length || provider.workstations ? selfHostedSkipReason(provider, job, context) : "no labels configured";
     return reason ? [`${id} skipped: ${reason}`] : [];
   });
   return notes.length ? ` (${notes.join("; ")})` : "";

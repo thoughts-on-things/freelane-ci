@@ -22,8 +22,8 @@ type config struct {
 	Slots           int
 	// Network the runners join. The agent must be on it too when the cache is on.
 	Network string
-	// DockerSocket is the Engine's unix socket.
-	DockerSocket string
+	// DockerHost is the Engine's address, a unix:// socket.
+	DockerHost string
 	// CacheURL is how runners reach this agent's cache; empty turns the cache off.
 	CacheURL    string
 	CacheListen string
@@ -87,12 +87,10 @@ func load(vars map[string]string) (config, error) {
 	}
 	cfg.Slots = slots
 
-	host := get("DOCKER_HOST", "unix:///var/run/docker.sock")
-	socket, ok := strings.CutPrefix(host, "unix://")
-	if !ok || socket == "" {
-		errs = append(errs, fmt.Errorf("DOCKER_HOST must be a unix:// socket, got %q", host))
+	cfg.DockerHost = get("DOCKER_HOST", "unix:///var/run/docker.sock")
+	if socket, ok := strings.CutPrefix(cfg.DockerHost, "unix://"); !ok || socket == "" {
+		errs = append(errs, fmt.Errorf("DOCKER_HOST must be a unix:// socket, got %q", cfg.DockerHost))
 	}
-	cfg.DockerSocket = socket
 
 	if cfg.CacheURL != "" {
 		if u, err := url.Parse(cfg.CacheURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
