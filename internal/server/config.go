@@ -51,6 +51,8 @@ type Config struct {
 	AppID     string
 	AppKey    string
 	Pools     []store.Pool
+	// Workstations is nil unless the pools file turns workstations on.
+	Workstations *store.Workstations
 
 	// GitHub sign-in, when Auth is "github".
 	Auth               string
@@ -80,8 +82,21 @@ type Config struct {
 // poolFile is the pools file's shape; schemas/pools.schema.json describes it
 // for editors, and a test keeps the two in step.
 type poolFile struct {
-	Pools map[string]poolSpec `yaml:"pools"`
+	Pools        map[string]poolSpec `yaml:"pools"`
+	Workstations *workstationSpec    `yaml:"workstations"`
 }
+
+type workstationSpec struct {
+	Scope         string `yaml:"scope"`
+	RunnerGroupID int    `yaml:"runner_group_id"`
+	MaxRunners    int    `yaml:"max_runners"`
+	Image         string `yaml:"image"`
+	Enroll        string `yaml:"enroll"`
+}
+
+// defaultWorkstationRunners caps an owner's jobs on one platform at once,
+// across their machines, unless the pools file says otherwise.
+const defaultWorkstationRunners = 4
 
 type poolSpec struct {
 	Scope         string  `yaml:"scope"`
@@ -195,9 +210,15 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error), ver
 	}
 	cfg.JobRetention = time.Duration(days) * 24 * time.Hour
 
-	if cfg.Pools, err = loadPools(getenv, readFile, RunnerImage(version)); err != nil {
+	if cfg.Pools, cfg.Workstations, err = loadPools(getenv, readFile, RunnerImage(version)); err != nil {
 		errs = append(errs, err)
 	}
+	// A workstation's owner is matched against the GitHub login that starts
+	// each job, which only GitHub sign-in vouches for.
+	if cfg.Workstations != nil && cfg.Auth != "github" {
+		fail("workstations need FREELANE_AUTH=github, so each one's owner is a GitHub login")
+	}
+	cfg.AgentSetup.Downloads = or(getenv("FREELANE_AGENT_DOWNLOADS"), "/usr/share/freelane/agents")
 	return cfg, errors.Join(errs...)
 }
 
@@ -228,36 +249,46 @@ func loadCache(getenv func(string) string) (s3.Config, string, int64, error) {
 }
 
 // loadPools reads FREELANE_POOLS_YAML, or else the file FREELANE_POOLS_FILE names.
-func loadPools(getenv func(string) string, readFile func(string) ([]byte, error), defaultImage string) ([]store.Pool, error) {
+func loadPools(getenv func(string) string, readFile func(string) ([]byte, error), defaultImage string) ([]store.Pool, *store.Workstations, error) {
 	source, data := "FREELANE_POOLS_YAML", []byte(getenv("FREELANE_POOLS_YAML"))
 	if len(data) == 0 {
 		source = or(getenv("FREELANE_POOLS_FILE"), "/etc/freelane/pools.yaml")
 		var err error
 		if data, err = readFile(source); err != nil {
-			return nil, fmt.Errorf("reading pools from %s: %w (set FREELANE_POOLS_YAML or FREELANE_POOLS_FILE)", source, err)
+			return nil, nil, fmt.Errorf("reading pools from %s: %w (set FREELANE_POOLS_YAML or FREELANE_POOLS_FILE)", source, err)
 		}
 	}
-	pools, err := ParsePools(data, defaultImage)
+	pools, ws, err := ParsePools(data, defaultImage)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", source, err)
+		return nil, nil, fmt.Errorf("%s: %w", source, err)
 	}
-	return pools, nil
+	return pools, ws, nil
 }
 
-// ParsePools reads a pools file. Unknown fields are errors, so typos fail
-// loudly. Pools without an image get defaultImage, which must then be set.
-func ParsePools(data []byte, defaultImage string) ([]store.Pool, error) {
+// ParsePools reads a pools file: its pools, and its workstation settings,
+// nil unless it has some. Unknown fields are errors, so typos fail loudly.
+// Pools without an image, and workstations' Linux guests, get defaultImage,
+// which must then be set.
+func ParsePools(data []byte, defaultImage string) ([]store.Pool, *store.Workstations, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	var file poolFile
 	if err := decoder.Decode(&file); err != nil {
-		return nil, fmt.Errorf("parsing pools: %w", err)
+		return nil, nil, fmt.Errorf("parsing pools: %w", err)
 	}
-	if len(file.Pools) == 0 {
-		return nil, errors.New("define at least one pool under the pools key")
+	if len(file.Pools) == 0 && file.Workstations == nil {
+		return nil, nil, errors.New("define at least one pool under the pools key, or turn on workstations")
 	}
 	var pools []store.Pool
 	var errs []error
+	var ws *store.Workstations
+	if file.Workstations != nil {
+		w, err := file.Workstations.settings(defaultImage)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("workstations: %w", err))
+		}
+		ws = &w
+	}
 	for name, spec := range file.Pools {
 		p, err := spec.pool(name, defaultImage)
 		if err != nil {
@@ -267,7 +298,31 @@ func ParsePools(data []byte, defaultImage string) ([]store.Pool, error) {
 		pools = append(pools, p)
 	}
 	slices.SortFunc(pools, func(a, b store.Pool) int { return strings.Compare(a.Name, b.Name) })
-	return pools, errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return nil, nil, err
+	}
+	return pools, ws, nil
+}
+
+func (s workstationSpec) settings(defaultImage string) (store.Workstations, error) {
+	w := store.Workstations{
+		Scope: s.Scope, RunnerGroupID: max(s.RunnerGroupID, 1), MaxRunners: s.MaxRunners, Image: or(s.Image, defaultImage),
+		AdminsOnly: s.Enroll == "admins",
+	}
+	if s.MaxRunners == 0 {
+		w.MaxRunners = defaultWorkstationRunners
+	}
+	switch {
+	case !scopePattern.MatchString(s.Scope):
+		return w, fmt.Errorf("scope must be an org login or owner/name, got %q", s.Scope)
+	case w.MaxRunners < 1:
+		return w, errors.New("max_runners must be at least 1")
+	case s.Enroll != "" && s.Enroll != "members" && s.Enroll != "admins":
+		return w, fmt.Errorf("enroll must be members or admins, got %q", s.Enroll)
+	case w.Image == "":
+		return w, errors.New("set image, the runner image for Linux guests: this control plane build has no version, so none is published for it")
+	}
+	return w, nil
 }
 
 func (s poolSpec) pool(name, defaultImage string) (store.Pool, error) {

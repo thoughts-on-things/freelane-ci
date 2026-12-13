@@ -4,6 +4,8 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Away } from "./agent_pb";
+import { file_freelane_v1_agent } from "./agent_pb";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file freelane/v1/fleet.proto.
  */
 export const file_freelane_v1_fleet: GenFile = /*@__PURE__*/
-  fileDesc("ChdmcmVlbGFuZS92MS9mbGVldC5wcm90bxILZnJlZWxhbmUudjEiDgoMV2F0Y2hSZXF1ZXN0IjIKDVdhdGNoUmVzcG9uc2USIQoFZmxlZXQYASABKAsyEi5mcmVlbGFuZS52MS5GbGVldCLkAQoFRmxlZXQSIAoFcG9vbHMYASADKAsyES5mcmVlbGFuZS52MS5Qb29sEiIKBmFnZW50cxgCIAMoCzISLmZyZWVsYW5lLnYxLkFnZW50EiQKB3J1bm5lcnMYAyADKAsyEy5mcmVlbGFuZS52MS5SdW5uZXISHgoEam9icxgEIAMoCzIQLmZyZWVsYW5lLnYxLkpvYhImCghwcm9ibGVtcxgFIAMoCzIULmZyZWVsYW5lLnYxLlByb2JsZW0SJwoDbm93GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLNAQoEUG9vbBIMCgRuYW1lGAEgASgJEg0KBXNjb3BlGAIgASgJEhQKDHNjYWxlX3NldF9pZBgDIAEoAxIMCgRhcmNoGAQgASgJEg0KBWltYWdlGAUgASgJEhEKCW5hbm9fY3B1cxgGIAEoAxIUCgxtZW1vcnlfYnl0ZXMYByABKAMSEwoLbWluX3J1bm5lcnMYCCABKAUSEwoLbWF4X3J1bm5lcnMYCSABKAUSDwoHd2FpdGluZxgKIAEoBRIRCglsaXN0ZW5pbmcYCyABKAgi3wEKBUFnZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEYXJjaBgDIAEoCRINCgVzbG90cxgEIAEoBRINCgVwb29scxgFIAMoCRIPCgd2ZXJzaW9uGAYgASgJEg0KBWNhY2hlGAcgASgIEg4KBm9ubGluZRgIIAEoCBIwCgxsYXN0X3NlZW5fYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmNyZWF0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpYCCgZSdW5uZXISDAoEbmFtZRgBIAEoCRIMCgRwb29sGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEigKBXN0YXRlGAQgASgOMhkuZnJlZWxhbmUudjEuUnVubmVyLlN0YXRlEikKBXNpbmNlGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZqb2JfaWQYBiABKAMieQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIRCg1TVEFURV9QRU5ESU5HEAESEgoOU1RBVEVfU1RBUlRJTkcQAhIOCgpTVEFURV9JRExFEAMSDgoKU1RBVEVfQlVTWRAEEhIKDlNUQVRFX1JFTU9WSU5HEAUi5QIKA0pvYhIKCgJpZBgBIAEoAxIMCgRwb29sGAIgASgJEhIKCnJlcG9zaXRvcnkYAyABKAkSEAoId29ya2Zsb3cYBCABKAkSDAoEbmFtZRgFIAEoCRIOCgZydW5faWQYBiABKAMSDQoFZXZlbnQYByABKAkSDgoGcnVubmVyGAggASgJEhAKCGFnZW50X2lkGAkgASgJEi0KCXF1ZXVlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLYXNzaWduZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnN0YXJ0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZyZXN1bHQYDiABKAkiuQIKB1Byb2JsZW0SJwoEa2luZBgBIAEoDjIZLmZyZWVsYW5lLnYxLlByb2JsZW0uS2luZBINCgV0aXRsZRgCIAEoCRIOCgZkZXRhaWwYAyABKAkSKQoFc2luY2UYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBHBvb2wYBSABKAkSEAoIYWdlbnRfaWQYBiABKAkSDgoGam9iX2lkGAcgASgDIooBCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIUChBLSU5EX0FUX0NBUEFDSVRZEAESEQoNS0lORF9OT19BR0VOVBACEhMKD0tJTkRfU0xPV19TVEFSVBADEhYKEktJTkRfQUdFTlRfT0ZGTElORRAEEhYKEktJTkRfTk9UX0xJU1RFTklORxAFIowBCg9MaXN0Sm9ic1JlcXVlc3QSDAoEcG9vbBgBIAEoCRISCgpyZXBvc2l0b3J5GAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoBRISCgpwYWdlX3Rva2VuGAQgASgJEjAKDGFjdGl2ZV9zaW5jZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiSwoQTGlzdEpvYnNSZXNwb25zZRIeCgRqb2JzGAEgAygLMhAuZnJlZWxhbmUudjEuSm9iEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIbCg1HZXRKb2JSZXF1ZXN0EgoKAmlkGAEgASgDIi8KDkdldEpvYlJlc3BvbnNlEh0KA2pvYhgBIAEoCzIQLmZyZWVsYW5lLnYxLkpvYjLiAQoMRmxlZXRTZXJ2aWNlEkIKBVdhdGNoEhkuZnJlZWxhbmUudjEuV2F0Y2hSZXF1ZXN0GhouZnJlZWxhbmUudjEuV2F0Y2hSZXNwb25zZSIAMAESSQoITGlzdEpvYnMSHC5mcmVlbGFuZS52MS5MaXN0Sm9ic1JlcXVlc3QaHS5mcmVlbGFuZS52MS5MaXN0Sm9ic1Jlc3BvbnNlIgASQwoGR2V0Sm9iEhouZnJlZWxhbmUudjEuR2V0Sm9iUmVxdWVzdBobLmZyZWVsYW5lLnYxLkdldEpvYlJlc3BvbnNlIgBCT1pNZ2l0aHViLmNvbS90aG91Z2h0cy1vbi10aGluZ3MvZnJlZWxhbmUtY2kvaW50ZXJuYWwvYXBpL2ZyZWVsYW5lL3YxO2ZyZWVsYW5ldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChdmcmVlbGFuZS92MS9mbGVldC5wcm90bxILZnJlZWxhbmUudjEiDgoMV2F0Y2hSZXF1ZXN0IjIKDVdhdGNoUmVzcG9uc2USIQoFZmxlZXQYASABKAsyEi5mcmVlbGFuZS52MS5GbGVldCLkAQoFRmxlZXQSIAoFcG9vbHMYASADKAsyES5mcmVlbGFuZS52MS5Qb29sEiIKBmFnZW50cxgCIAMoCzISLmZyZWVsYW5lLnYxLkFnZW50EiQKB3J1bm5lcnMYAyADKAsyEy5mcmVlbGFuZS52MS5SdW5uZXISHgoEam9icxgEIAMoCzIQLmZyZWVsYW5lLnYxLkpvYhImCghwcm9ibGVtcxgFIAMoCzIULmZyZWVsYW5lLnYxLlByb2JsZW0SJwoDbm93GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCL8AQoEUG9vbBIMCgRuYW1lGAEgASgJEg0KBXNjb3BlGAIgASgJEhQKDHNjYWxlX3NldF9pZBgDIAEoAxIMCgRhcmNoGAQgASgJEg0KBWltYWdlGAUgASgJEhEKCW5hbm9fY3B1cxgGIAEoAxIUCgxtZW1vcnlfYnl0ZXMYByABKAMSEwoLbWluX3J1bm5lcnMYCCABKAUSEwoLbWF4X3J1bm5lcnMYCSABKAUSDwoHd2FpdGluZxgKIAEoBRIRCglsaXN0ZW5pbmcYCyABKAgSDQoFb3duZXIYDCABKAkSCgoCb3MYDSABKAkSEgoKb3NfdmVyc2lvbhgOIAEoCSK9AwoFQWdlbnQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRhcmNoGAMgASgJEg0KBXNsb3RzGAQgASgFEg0KBXBvb2xzGAUgAygJEg8KB3ZlcnNpb24YBiABKAkSDQoFY2FjaGUYByABKAgSDgoGb25saW5lGAggASgIEjAKDGxhc3Rfc2Vlbl9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKY3JlYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFb3duZXIYCyABKAkSNQoKcG9vbF9zbG90cxgMIAMoCzIhLmZyZWVsYW5lLnYxLkFnZW50LlBvb2xTbG90c0VudHJ5Eh8KBGF3YXkYDSABKA4yES5mcmVlbGFuZS52MS5Bd2F5EjAKDHBhdXNlZF91bnRpbBgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJYXZhaWxhYmxlGA8gASgIGjAKDlBvb2xTbG90c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoBToCOAEilgIKBlJ1bm5lchIMCgRuYW1lGAEgASgJEgwKBHBvb2wYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSKAoFc3RhdGUYBCABKA4yGS5mcmVlbGFuZS52MS5SdW5uZXIuU3RhdGUSKQoFc2luY2UYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmpvYl9pZBgGIAEoAyJ5CgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEhEKDVNUQVRFX1BFTkRJTkcQARISCg5TVEFURV9TVEFSVElORxACEg4KClNUQVRFX0lETEUQAxIOCgpTVEFURV9CVVNZEAQSEgoOU1RBVEVfUkVNT1ZJTkcQBSLlAgoDSm9iEgoKAmlkGAEgASgDEgwKBHBvb2wYAiABKAkSEgoKcmVwb3NpdG9yeRgDIAEoCRIQCgh3b3JrZmxvdxgEIAEoCRIMCgRuYW1lGAUgASgJEg4KBnJ1bl9pZBgGIAEoAxINCgVldmVudBgHIAEoCRIOCgZydW5uZXIYCCABKAkSEAoIYWdlbnRfaWQYCSABKAkSLQoJcXVldWVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgthc3NpZ25lZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgMIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYDSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnJlc3VsdBgOIAEoCSK5AgoHUHJvYmxlbRInCgRraW5kGAEgASgOMhkuZnJlZWxhbmUudjEuUHJvYmxlbS5LaW5kEg0KBXRpdGxlGAIgASgJEg4KBmRldGFpbBgDIAEoCRIpCgVzaW5jZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEcG9vbBgFIAEoCRIQCghhZ2VudF9pZBgGIAEoCRIOCgZqb2JfaWQYByABKAMiigEKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhQKEEtJTkRfQVRfQ0FQQUNJVFkQARIRCg1LSU5EX05PX0FHRU5UEAISEwoPS0lORF9TTE9XX1NUQVJUEAMSFgoSS0lORF9BR0VOVF9PRkZMSU5FEAQSFgoSS0lORF9OT1RfTElTVEVOSU5HEAUijAEKD0xpc3RKb2JzUmVxdWVzdBIMCgRwb29sGAEgASgJEhIKCnJlcG9zaXRvcnkYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkSMAoMYWN0aXZlX3NpbmNlGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJLChBMaXN0Sm9ic1Jlc3BvbnNlEh4KBGpvYnMYASADKAsyEC5mcmVlbGFuZS52MS5Kb2ISFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIhsKDUdldEpvYlJlcXVlc3QSCgoCaWQYASABKAMiLwoOR2V0Sm9iUmVzcG9uc2USHQoDam9iGAEgASgLMhAuZnJlZWxhbmUudjEuSm9iMuIBCgxGbGVldFNlcnZpY2USQgoFV2F0Y2gSGS5mcmVlbGFuZS52MS5XYXRjaFJlcXVlc3QaGi5mcmVlbGFuZS52MS5XYXRjaFJlc3BvbnNlIgAwARJJCghMaXN0Sm9icxIcLmZyZWVsYW5lLnYxLkxpc3RKb2JzUmVxdWVzdBodLmZyZWVsYW5lLnYxLkxpc3RKb2JzUmVzcG9uc2UiABJDCgZHZXRKb2ISGi5mcmVlbGFuZS52MS5HZXRKb2JSZXF1ZXN0GhsuZnJlZWxhbmUudjEuR2V0Sm9iUmVzcG9uc2UiAEJPWk1naXRodWIuY29tL3Rob3VnaHRzLW9uLXRoaW5ncy9mcmVlbGFuZS1jaS9pbnRlcm5hbC9hcGkvZnJlZWxhbmUvdjE7ZnJlZWxhbmV2MWIGcHJvdG8z", [file_freelane_v1_agent, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message freelane.v1.WatchRequest
@@ -160,6 +162,26 @@ export type Pool = Message<"freelane.v1.Pool"> & {
    * @generated from field: bool listening = 11;
    */
   listening: boolean;
+
+  /**
+   * The GitHub login whose workstations run the pool; empty for pools from
+   * the pools file.
+   *
+   * @generated from field: string owner = 12;
+   */
+  owner: string;
+
+  /**
+   * linux, macos or windows, and the guest's OS version on workstations.
+   *
+   * @generated from field: string os = 13;
+   */
+  os: string;
+
+  /**
+   * @generated from field: string os_version = 14;
+   */
+  osVersion: string;
 };
 
 /**
@@ -222,6 +244,42 @@ export type Agent = Message<"freelane.v1.Agent"> & {
    * @generated from field: google.protobuf.Timestamp created_at = 10;
    */
   createdAt?: Timestamp | undefined;
+
+  /**
+   * A workstation's owner; empty for servers.
+   *
+   * @generated from field: string owner = 11;
+   */
+  owner: string;
+
+  /**
+   * How many runners each of its pools may have at once on it. Only
+   * workstations cap a pool below slots.
+   *
+   * @generated from field: map<string, int32> pool_slots = 12;
+   */
+  poolSlots: { [key: string]: number };
+
+  /**
+   * Why a workstation takes no new jobs, as it reported.
+   *
+   * @generated from field: freelane.v1.Away away = 13;
+   */
+  away: Away;
+
+  /**
+   * Set while its owner has paused it.
+   *
+   * @generated from field: google.protobuf.Timestamp paused_until = 14;
+   */
+  pausedUntil?: Timestamp | undefined;
+
+  /**
+   * Whether it takes new jobs now: online, not away and not paused.
+   *
+   * @generated from field: bool available = 15;
+   */
+  available: boolean;
 };
 
 /**

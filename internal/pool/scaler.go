@@ -19,6 +19,7 @@ import (
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
 
+	"github.com/thoughts-on-things/freelane-ci/internal/github"
 	"github.com/thoughts-on-things/freelane-ci/internal/store"
 )
 
@@ -95,8 +96,20 @@ func (s *Scaler) handle(ctx context.Context, msg *scaleset.RunnerScaleSetMessage
 	now := s.now()
 	var available []int64
 	for _, m := range msg.JobAvailableMessages {
-		available = append(available, m.RunnerRequestID)
-		if err := s.record(ctx, m.JobMessageBase, false, "", "", now); err != nil {
+		refusal, err := s.refusal(ctx, m.JobMessageBase)
+		if err != nil {
+			return err
+		}
+		result := ""
+		if refusal != "" {
+			// Not acquiring it keeps GitHub from ever assigning it here.
+			result = RefusedResult
+			s.logger.Warn("refused a job on a workstation", "pool", s.pool.Name, "owner", s.pool.Owner,
+				"repository", m.OwnerName+"/"+m.RepositoryName, "run", m.WorkflowRunID, "reason", refusal)
+		} else {
+			available = append(available, m.RunnerRequestID)
+		}
+		if err := s.record(ctx, m.JobMessageBase, false, "", result, now); err != nil {
 			return err
 		}
 	}
@@ -122,6 +135,30 @@ func (s *Scaler) handle(ctx context.Context, msg *scaleset.RunnerScaleSetMessage
 		}
 	}
 	return nil
+}
+
+// RefusedResult marks a job a workstation turned down because it wasn't its
+// owner's own. It stays queued on GitHub until someone cancels it.
+const RefusedResult = "refused"
+
+// refusal says why this pool must not take a job, or "" when it may. Shared
+// pools take any job; a workstation only its owner's own, read from GitHub so
+// no one else's job or secrets ever reach the owner's computer.
+func (s *Scaler) refusal(ctx context.Context, m scaleset.JobMessageBase) (string, error) {
+	if s.pool.Owner == "" {
+		return "", nil
+	}
+	run, err := s.github.WorkflowRun(ctx, s.pool.Scope, m.OwnerName+"/"+m.RepositoryName, m.WorkflowRunID)
+	switch {
+	case errors.Is(err, github.ErrNotFound):
+		return "GitHub has no such run", nil
+	case errors.Is(err, github.ErrForbidden):
+		return "the GitHub App can't read the run: give it repository Actions and Pull requests read", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return ownerRefusal(s.pool.Owner, run), nil
 }
 
 // retry runs step until it succeeds or ctx ends, doubling the wait between tries.
@@ -190,16 +227,16 @@ func Desired(minRunners, maxRunners, assigned int) int {
 	return min(maxRunners, minRunners+assigned)
 }
 
-// PickAgent returns the online agent serving p with the most free slots, or
-// false when none has one. used counts every agent's runners.
-func PickAgent(p store.Pool, agents []store.Agent, used map[string]int, now time.Time) (string, bool) {
+// PickAgent returns the available agent serving p with the most room, or
+// false when none has any.
+func PickAgent(p store.Pool, agents []store.Agent, used store.Usage, now time.Time) (string, bool) {
 	best, bestFree := "", 0
 	for _, a := range agents {
 		if !a.Serves(p, now) {
 			continue
 		}
 		// Ties go to the first by name, so placement is stable.
-		if free := a.Slots - used[a.ID]; free > bestFree {
+		if free := used.Room(a, p); free > bestFree {
 			best, bestFree = a.ID, free
 		}
 	}
@@ -216,6 +253,9 @@ func (s *Scaler) Converge(ctx context.Context) error {
 	s.mu.Unlock()
 	runners, err := s.store.PoolRunners(ctx, s.pool.Name)
 	if err != nil {
+		return err
+	}
+	if runners, err = s.evict(ctx, runners); err != nil {
 		return err
 	}
 	var active []store.Runner
@@ -240,12 +280,69 @@ func (s *Scaler) Converge(ctx context.Context) error {
 	return nil
 }
 
+// usage counts every agent's runners, of every pool.
+func (s *Scaler) usage(ctx context.Context) (store.Usage, error) {
+	runners, err := s.store.ListRunners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return store.CountRunners(runners), nil
+}
+
+// evict removes runners that haven't taken a job from agents that are online
+// but no longer serve the pool, such as a workstation its owner paused or
+// unplugged, so the job goes to a machine that does. It returns the runners
+// that stay.
+func (s *Scaler) evict(ctx context.Context, runners []store.Runner) ([]store.Runner, error) {
+	agents, err := s.store.ListAgents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	leaving := map[string]bool{}
+	for _, a := range agents {
+		if a.Online(now) && !a.Serves(s.pool, now) {
+			leaving[a.ID] = true
+		}
+	}
+	var kept []store.Runner
+	for _, r := range runners {
+		if !leaving[r.AgentID] || !s.removeUnused(ctx, r, now) {
+			kept = append(kept, r)
+		}
+	}
+	return kept, nil
+}
+
+// removeUnused removes a runner that hasn't started a job, and reports
+// whether it did.
+func (s *Scaler) removeUnused(ctx context.Context, r store.Runner, now time.Time) bool {
+	switch r.State {
+	case store.RunnerPending:
+	case store.RunnerIdle:
+		// GitHub refuses to remove a runner that is running a job, which makes
+		// this safe even before its JobStarted message arrives.
+		if err := s.github.RemoveRunner(ctx, s.pool.Scope, r.GitHubRunnerID); err != nil {
+			s.logger.Info("keeping runner GitHub would not remove", "runner", r.Name, "error", err)
+			return false
+		}
+	default:
+		return false
+	}
+	moved, err := s.store.MarkRemoving(ctx, r.Name, r.State, now)
+	if err != nil {
+		s.logger.Error("marking runner for removal", "runner", r.Name, "error", err)
+		return false
+	}
+	return moved
+}
+
 func (s *Scaler) place(ctx context.Context, n int) error {
 	agents, err := s.store.ListAgents(ctx)
 	if err != nil {
 		return err
 	}
-	used, err := s.store.RunnersByAgent(ctx)
+	used, err := s.usage(ctx)
 	if err != nil {
 		return err
 	}
@@ -260,7 +357,7 @@ func (s *Scaler) place(ctx context.Context, n int) error {
 		err := s.store.PlaceRunner(ctx, store.Runner{Name: name, Pool: s.pool.Name, AgentID: agent}, now)
 		switch {
 		case errors.Is(err, store.ErrNoRoom):
-			// The offer or slot count changed. Try other agents this pass.
+			// The offer, availability or slot count changed. Try other agents this pass.
 			agents = slices.DeleteFunc(agents, func(a store.Agent) bool { return a.ID == agent })
 			continue
 		case errors.Is(err, store.ErrConflict):
@@ -268,7 +365,10 @@ func (s *Scaler) place(ctx context.Context, n int) error {
 		case err != nil:
 			return err
 		}
-		used[agent]++
+		if used[agent] == nil {
+			used[agent] = map[string]int{}
+		}
+		used[agent][s.pool.Name]++
 		n--
 		s.logger.Info("placed runner", "pool", s.pool.Name, "runner", name, "agent", agent)
 	}
@@ -287,23 +387,7 @@ func (s *Scaler) shrink(ctx context.Context, active []store.Runner, n int) error
 		if n == 0 {
 			return nil
 		}
-		switch r.State {
-		case store.RunnerPending:
-		case store.RunnerIdle:
-			// GitHub refuses to remove a runner that is running a job, which makes
-			// this safe even before its JobStarted message arrives.
-			if err := s.github.RemoveRunner(ctx, s.pool.Scope, r.GitHubRunnerID); err != nil {
-				s.logger.Info("keeping runner GitHub would not remove", "runner", r.Name, "error", err)
-				continue
-			}
-		default:
-			continue
-		}
-		moved, err := s.store.MarkRemoving(ctx, r.Name, r.State, now)
-		if err != nil {
-			return err
-		}
-		if moved {
+		if s.removeUnused(ctx, r, now) {
 			n--
 			s.logger.Info("removing unneeded runner", "pool", s.pool.Name, "runner", r.Name)
 		}

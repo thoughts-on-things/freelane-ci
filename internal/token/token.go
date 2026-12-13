@@ -13,6 +13,7 @@ const (
 	Agent      = "flagent_"
 	Enrollment = "flenroll_"
 	Session    = "flsession_"
+	Device     = "fldevice_"
 )
 
 // New returns prefix followed by 256 random bits.

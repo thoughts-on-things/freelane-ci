@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -189,5 +190,38 @@ func TestOIDCVerify(t *testing.T) {
 	}
 	if is.Fetches.Load() != 1 {
 		t.Fatalf("key set fetched %d times, want once: unknown keys refetch at most once a minute", is.Fetches.Load())
+	}
+}
+
+func TestWorkflowRun(t *testing.T) {
+	server, _ := fakeGitHub(t, map[string]func(http.ResponseWriter, *http.Request){
+		"GET /orgs/my-org/installation":           write(`{"id":7}`),
+		"POST /app/installations/7/access_tokens": write(`{"token":"inst","expires_at":"2026-12-10T13:00:00Z"}`),
+		"GET /repos/my-org/api/actions/runs/5": write(`{"event":"pull_request","actor":{"login":"octocat"},"triggering_actor":{"login":"octocat"},
+			"repository":{"full_name":"my-org/api","private":true},"head_repository":{"full_name":"my-org/api"},"pull_requests":[{"number":3}]}`),
+		"GET /repos/my-org/api/actions/runs/8": func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
+		},
+		"GET /repos/my-org/api/pulls/3": write(`{"user":{"login":"mona"},"head":{"repo":{"full_name":"my-org/api"}}}`),
+		"GET /repos/my-org/api/actions/runs/6": write(`{"event":"pull_request","actor":{"login":"octocat"},"triggering_actor":{"login":"octocat"},
+			"repository":{"full_name":"my-org/api","private":true},"head_repository":{"full_name":"mona/api"},"pull_requests":[]}`),
+	})
+	app, err := NewApp("1", pemKey(testKey(t)), server.Client(), server.URL, func() time.Time { return t0 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := app.WorkflowRun(t.Context(), "my-org", "my-org/api", 5)
+	want := Run{Event: "pull_request", Actor: "octocat", TriggeringActor: "octocat", Private: true, PullRequestAuthors: []string{"mona"}}
+	if err != nil || !reflect.DeepEqual(run, want) {
+		t.Fatalf("run = %+v, %v; want %+v", run, err, want)
+	}
+	if run, err := app.WorkflowRun(t.Context(), "my-org", "my-org/api", 6); err != nil || !run.Fork {
+		t.Fatalf("fork run = %+v, %v; want Fork", run, err)
+	}
+	if _, err := app.WorkflowRun(t.Context(), "my-org", "my-org/api", 7); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing run err = %v, want ErrNotFound", err)
+	}
+	if _, err := app.WorkflowRun(t.Context(), "my-org", "my-org/api", 8); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("forbidden run err = %v, want ErrForbidden", err)
 	}
 }

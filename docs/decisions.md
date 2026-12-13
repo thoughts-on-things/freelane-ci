@@ -100,6 +100,41 @@ the web service's addresses.
 Cost: a busy fleet's 24-hour timeline can hit the 5000-job cap and show only
 the latest jobs.
 
+## Workstations
+
+- A person's computer connects with `freelane-agent up`: a device login the
+  owner approves in the dashboard ties it to their GitHub login, so
+  workstations need GitHub sign-in. Any org member may connect one unless the
+  pools file says `enroll: admins`.
+- The control plane makes a pool per owner, OS and version, and architecture
+  (`octocat-macos26-arm64`) as machines report what they run, and prunes it
+  when none does. Each pool is a scale set like any other.
+- Only the owner's own work: before acquiring a job for a workstation pool,
+  the control plane reads its run from GitHub (Actions and Pull requests read)
+  and accepts only the owner's push, or pull request they wrote, to a private
+  repository, with no re-run by anyone else and no fork. Not acquiring the job
+  keeps it, and its secrets, off the machine; a check in the guest alone
+  would come after the runner already had them. The agent and a job-started
+  hook check again, and the router routes only runs the control plane would
+  accept.
+- The device login code is typed, never carried in a link, so approving takes
+  the code from the owner's own terminal.
+- One guest per job: Docker containers for Linux, Tart VM clones for macOS
+  and Hyper-V VMs on differencing disks for Windows, behind one engine
+  interface. VM guests download the runner release pinned in
+  `internal/runnerkit`, checked against its SHA-256.
+- The agent reports why a machine is away (on battery, in use); pauses are
+  stored on the server, so the dashboard and CLI agree. The router counts only
+  machines that take jobs now.
+- The control plane image serves the agent binaries and install scripts, so
+  a computer installs the version that matches its control plane.
+
+Cost: two more App permissions and one or two GitHub API calls per job on a
+workstation; a refused job stays queued on GitHub until someone cancels it; no
+Actions cache on workstations; Windows can't detect use; the runner
+release is pinned in two places (`runnerkit` and the runner image) and must be
+bumped together.
+
 ## Actions cache
 
 - Jobs use the cache with no workflow changes: the runner entrypoint renames

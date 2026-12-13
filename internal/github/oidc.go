@@ -30,6 +30,8 @@ type Workflow struct {
 	RepositoryOwner string `json:"repository_owner"`
 	// RepositoryVisibility is public, private or internal.
 	RepositoryVisibility string `json:"repository_visibility"`
+	// Actor is the GitHub login of whoever started the run.
+	Actor string `json:"actor"`
 }
 
 // OIDC verifies Actions OIDC tokens against the issuer's published keys.

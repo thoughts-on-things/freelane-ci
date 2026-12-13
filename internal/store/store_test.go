@@ -43,14 +43,14 @@ func TestOpenIsIdempotent(t *testing.T) {
 
 func TestSyncPools(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}, nil))
 	must(t, s.SetScaleSetID(ctx, "a", 7))
 	must(t, s.SetScaleSetID(ctx, "b", 8))
 
 	changed := pool("b")
 	changed.Scope = "other-org"
 	changed.MaxRunners = 5
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), changed}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), changed}, nil))
 
 	pools, err := s.ListPools(ctx)
 	must(t, err)
@@ -59,7 +59,7 @@ func TestSyncPools(t *testing.T) {
 	}
 
 	must(t, s.SetScaleSetID(ctx, "b", 9))
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	if _, err := s.GetPool(ctx, "b"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("GetPool(b) after removal: %v, want ErrNotFound", err)
 	}
@@ -70,7 +70,7 @@ func TestSyncPools(t *testing.T) {
 		t.Fatalf("retired = %+v, want b's old scale set and the one of the removed pool", retired)
 	}
 	// A pool moved back finds its old scale set again, which must then stay.
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}, nil))
 	must(t, s.SetScaleSetID(ctx, "b", 8))
 	must(t, s.ForgetRetiredScaleSet(ctx, 9))
 	if retired, _ := s.RetiredScaleSets(ctx); len(retired) != 0 {
@@ -80,7 +80,7 @@ func TestSyncPools(t *testing.T) {
 
 func TestStartBackoff(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 1, "a")
 	fail := func() time.Time {
 		t.Helper()
@@ -172,7 +172,7 @@ func TestEnrollment(t *testing.T) {
 
 func TestPlaceRunnerRespectsSlots(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}, nil))
 	agent := enroll(t, s, "box", 2, "a", "b")
 
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "a-1", Pool: "a", AgentID: agent.ID}, t0))
@@ -180,16 +180,16 @@ func TestPlaceRunnerRespectsSlots(t *testing.T) {
 	if err := s.PlaceRunner(ctx, store.Runner{Name: "a-2", Pool: "a", AgentID: agent.ID}, t0); !errors.Is(err, store.ErrNoRoom) {
 		t.Fatalf("third runner on a two-slot agent: %v, want ErrNoRoom", err)
 	}
-	counts, err := s.RunnersByAgent(ctx)
+	runners, err := s.ListRunners(ctx)
 	must(t, err)
-	if counts[agent.ID] != 2 {
-		t.Fatalf("RunnersByAgent = %v, want 2 on the agent", counts)
+	if used := store.CountRunners(runners); used.Agent(agent.ID) != 2 || used[agent.ID]["a"] != 1 {
+		t.Fatalf("usage = %v, want 2 on the agent, 1 in a", used)
 	}
 }
 
 func TestClaimPendingOnce(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 2, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "a-1", Pool: "a", AgentID: agent.ID}, t0))
 
@@ -204,7 +204,7 @@ func TestClaimPendingOnce(t *testing.T) {
 
 func TestReconcile(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 6, "a")
 	for _, name := range []string{"started", "late", "slow", "idle", "leaving"} {
 		must(t, s.PlaceRunner(ctx, store.Runner{Name: name, Pool: "a", AgentID: agent.ID}, t0))
@@ -261,7 +261,7 @@ func TestReconcile(t *testing.T) {
 
 func TestReconcileForgetsFailedStartsAtOnce(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 2, "a")
 	for _, name := range []string{"broken", "pulling"} {
 		must(t, s.PlaceRunner(ctx, store.Runner{Name: name, Pool: "a", AgentID: agent.ID}, t0))
@@ -280,7 +280,7 @@ func TestReconcileForgetsFailedStartsAtOnce(t *testing.T) {
 // is freed. A runner the agent says it is still starting stays.
 func TestReconcileFreesLostStarts(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 2, "a")
 	for _, name := range []string{"lost", "pulling"} {
 		must(t, s.PlaceRunner(ctx, store.Runner{Name: name, Pool: "a", AgentID: agent.ID}, t0))
@@ -311,7 +311,7 @@ func TestReconcileFreesLostStarts(t *testing.T) {
 // doesn't hold a pool slot forever. A late result still lands.
 func TestGoneRunnersCloseTheirJobs(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 1, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "r", Pool: "a", AgentID: agent.ID}, t0))
 	_, err := s.ClaimPending(ctx, agent.ID, t0)
@@ -351,7 +351,7 @@ func TestExpireUnstartedJobs(t *testing.T) {
 
 func TestRecordJobMovesItsRunner(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 1, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "r", Pool: "a", AgentID: agent.ID}, t0))
 	_, err := s.ClaimPending(ctx, agent.ID, t0)
@@ -583,12 +583,12 @@ func TestCacheToEvict(t *testing.T) {
 
 func TestForgetOfflineRunners(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	away := enroll(t, s, "away", 1, "a")
 	here := enroll(t, s, "here", 1, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "lost", Pool: "a", AgentID: away.ID}, t0))
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "kept", Pool: "a", AgentID: here.ID}, t0))
-	must(t, s.TouchAgent(ctx, here.ID, t0.Add(10*time.Minute), time.Minute))
+	must(t, s.TouchAgent(ctx, here.ID, "", t0.Add(10*time.Minute), time.Minute))
 
 	// Up since t0: "away" has been silent for ten minutes of it.
 	gone, err := s.ForgetOfflineRunners(ctx, t0.Add(10*time.Minute), t0, 5*time.Minute)
@@ -603,10 +603,10 @@ func TestForgetOfflineRunners(t *testing.T) {
 // upkeep would forget every runner and the next reports would remove them.
 func TestForgetOfflineRunnersIgnoresAnOutage(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 1, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "busy", Pool: "a", AgentID: agent.ID}, t0))
-	must(t, s.TouchAgent(ctx, agent.ID, t0, time.Minute))
+	must(t, s.TouchAgent(ctx, agent.ID, "", t0, time.Minute))
 
 	if _, err := s.Heartbeat(ctx, t0, 2*time.Minute); err != nil {
 		t.Fatal(err)
@@ -637,7 +637,7 @@ func TestForgetOfflineRunnersIgnoresAnOutage(t *testing.T) {
 
 func TestDeleteAgentReturnsItsRunners(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 1, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "r", Pool: "a", AgentID: agent.ID}, t0))
 	name, runners, err := s.DeleteAgent(ctx, agent.ID, t0)
@@ -659,7 +659,7 @@ func TestNotifications(t *testing.T) {
 	go s.Listen(listenCtx, func(err error) { t.Errorf("listen: %v", err) })
 	// The first signal comes once the listener is connected.
 	wait(t, fleet)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	wait(t, fleet)
 
 	agent := enroll(t, s, "box", 1, "a")
@@ -711,7 +711,7 @@ func TestExpireDropsOldAuditEvents(t *testing.T) {
 
 func TestPlaceRunnerChecksCurrentOffer(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}, nil))
 	a := enroll(t, s, "box", 3, "a")
 	for _, tc := range []struct {
 		name, arch, pool string
@@ -731,7 +731,7 @@ func TestPlaceRunnerChecksCurrentOffer(t *testing.T) {
 
 func TestReconcileRemovesEachUnknownContainerOnce(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	agent := enroll(t, s, "box", 1, "a")
 	report := store.Report{Containers: []string{"stray", "stray"}}
 	got, err := s.Reconcile(ctx, agent.ID, report, t0, time.Minute, time.Hour)
@@ -743,7 +743,7 @@ func TestReconcileRemovesEachUnknownContainerOnce(t *testing.T) {
 
 func TestChangedOfferReleasesUnregisteredRunners(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a"), pool("b")}, nil))
 	a := enroll(t, s, "box", 4, "a", "b")
 	place := func(name, pool string) {
 		t.Helper()
@@ -776,7 +776,7 @@ func TestChangedOfferReleasesUnregisteredRunners(t *testing.T) {
 
 func TestRegistrationRestartsGraceForDelivery(t *testing.T) {
 	s := storetest.New(t)
-	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}))
+	must(t, s.SyncPools(ctx, []store.Pool{pool("a")}, nil))
 	a := enroll(t, s, "box", 1, "a")
 	must(t, s.PlaceRunner(ctx, store.Runner{Name: "r", Pool: "a", AgentID: a.ID}, t0))
 	claimed, err := s.ClaimPending(ctx, a.ID, t0)

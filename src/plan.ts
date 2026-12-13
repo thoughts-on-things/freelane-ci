@@ -20,7 +20,7 @@ export function planFreelane(config: FreelaneConfig, jobIds = Object.keys(config
       remaining: remainingAfter(decision.available, decision.quotaBurn)
     };
     const provider = working.providers[decision.provider];
-    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider!);
+    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider!, decision.runner);
     else consumeQuota(provider, decision.quotaUnit, decision.quotaBurn);
     return planned;
   });

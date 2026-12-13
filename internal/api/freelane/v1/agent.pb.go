@@ -10,6 +10,7 @@ import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -21,6 +22,58 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+// Away is why a workstation takes no new jobs; its running jobs carry on.
+type Away int32
+
+const (
+	Away_AWAY_UNSPECIFIED Away = 0
+	// Running on battery, and its owner only lends it while plugged in.
+	Away_AWAY_ON_BATTERY Away = 1
+	// Someone is using it, and its owner only lends it while idle.
+	Away_AWAY_IN_USE Away = 2
+)
+
+// Enum value maps for Away.
+var (
+	Away_name = map[int32]string{
+		0: "AWAY_UNSPECIFIED",
+		1: "AWAY_ON_BATTERY",
+		2: "AWAY_IN_USE",
+	}
+	Away_value = map[string]int32{
+		"AWAY_UNSPECIFIED": 0,
+		"AWAY_ON_BATTERY":  1,
+		"AWAY_IN_USE":      2,
+	}
+)
+
+func (x Away) Enum() *Away {
+	p := new(Away)
+	*p = x
+	return p
+}
+
+func (x Away) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Away) Descriptor() protoreflect.EnumDescriptor {
+	return file_freelane_v1_agent_proto_enumTypes[0].Descriptor()
+}
+
+func (Away) Type() protoreflect.EnumType {
+	return &file_freelane_v1_agent_proto_enumTypes[0]
+}
+
+func (x Away) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Away.Descriptor instead.
+func (Away) EnumDescriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{0}
+}
 
 type EnrollRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -127,6 +180,475 @@ func (x *EnrollResponse) GetCredential() string {
 	return ""
 }
 
+type StartDeviceLoginRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The machine's host name, which its agent name starts from.
+	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// GOOS and GOARCH of the machine, shown to the owner who approves it.
+	Os            string `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
+	Arch          string `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartDeviceLoginRequest) Reset() {
+	*x = StartDeviceLoginRequest{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartDeviceLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartDeviceLoginRequest) ProtoMessage() {}
+
+func (x *StartDeviceLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartDeviceLoginRequest.ProtoReflect.Descriptor instead.
+func (*StartDeviceLoginRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *StartDeviceLoginRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *StartDeviceLoginRequest) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *StartDeviceLoginRequest) GetArch() string {
+	if x != nil {
+		return x.Arch
+	}
+	return ""
+}
+
+type StartDeviceLoginResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Secret: only the machine that started the login holds it.
+	DeviceCode string `protobuf:"bytes,1,opt,name=device_code,json=deviceCode,proto3" json:"device_code,omitempty"`
+	// What the owner checks and approves, such as WDJB-MJHT.
+	UserCode string `protobuf:"bytes,2,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
+	// The dashboard page that approves user_code.
+	VerifyUrl     string                 `protobuf:"bytes,3,opt,name=verify_url,json=verifyUrl,proto3" json:"verify_url,omitempty"`
+	PollEvery     *durationpb.Duration   `protobuf:"bytes,4,opt,name=poll_every,json=pollEvery,proto3" json:"poll_every,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartDeviceLoginResponse) Reset() {
+	*x = StartDeviceLoginResponse{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartDeviceLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartDeviceLoginResponse) ProtoMessage() {}
+
+func (x *StartDeviceLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartDeviceLoginResponse.ProtoReflect.Descriptor instead.
+func (*StartDeviceLoginResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *StartDeviceLoginResponse) GetDeviceCode() string {
+	if x != nil {
+		return x.DeviceCode
+	}
+	return ""
+}
+
+func (x *StartDeviceLoginResponse) GetUserCode() string {
+	if x != nil {
+		return x.UserCode
+	}
+	return ""
+}
+
+func (x *StartDeviceLoginResponse) GetVerifyUrl() string {
+	if x != nil {
+		return x.VerifyUrl
+	}
+	return ""
+}
+
+func (x *StartDeviceLoginResponse) GetPollEvery() *durationpb.Duration {
+	if x != nil {
+		return x.PollEvery
+	}
+	return nil
+}
+
+func (x *StartDeviceLoginResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+type FinishDeviceLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeviceCode    string                 `protobuf:"bytes,1,opt,name=device_code,json=deviceCode,proto3" json:"device_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishDeviceLoginRequest) Reset() {
+	*x = FinishDeviceLoginRequest{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishDeviceLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishDeviceLoginRequest) ProtoMessage() {}
+
+func (x *FinishDeviceLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishDeviceLoginRequest.ProtoReflect.Descriptor instead.
+func (*FinishDeviceLoginRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *FinishDeviceLoginRequest) GetDeviceCode() string {
+	if x != nil {
+		return x.DeviceCode
+	}
+	return ""
+}
+
+type FinishDeviceLoginResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True until the owner approves; poll again after poll_every.
+	Pending bool   `protobuf:"varint,1,opt,name=pending,proto3" json:"pending,omitempty"`
+	AgentId string `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Name    string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// Shown once. The control plane keeps only its hash.
+	Credential string `protobuf:"bytes,4,opt,name=credential,proto3" json:"credential,omitempty"`
+	// The GitHub login of the owner, whose jobs alone the workstation runs.
+	Owner         string `protobuf:"bytes,5,opt,name=owner,proto3" json:"owner,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishDeviceLoginResponse) Reset() {
+	*x = FinishDeviceLoginResponse{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishDeviceLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishDeviceLoginResponse) ProtoMessage() {}
+
+func (x *FinishDeviceLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishDeviceLoginResponse.ProtoReflect.Descriptor instead.
+func (*FinishDeviceLoginResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FinishDeviceLoginResponse) GetPending() bool {
+	if x != nil {
+		return x.Pending
+	}
+	return false
+}
+
+func (x *FinishDeviceLoginResponse) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *FinishDeviceLoginResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FinishDeviceLoginResponse) GetCredential() string {
+	if x != nil {
+		return x.Credential
+	}
+	return ""
+}
+
+func (x *FinishDeviceLoginResponse) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+type SetPauseRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unset resumes the workstation.
+	Until         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=until,proto3" json:"until,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetPauseRequest) Reset() {
+	*x = SetPauseRequest{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetPauseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetPauseRequest) ProtoMessage() {}
+
+func (x *SetPauseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetPauseRequest.ProtoReflect.Descriptor instead.
+func (*SetPauseRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SetPauseRequest) GetUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Until
+	}
+	return nil
+}
+
+type SetPauseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetPauseResponse) Reset() {
+	*x = SetPauseResponse{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetPauseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetPauseResponse) ProtoMessage() {}
+
+func (x *SetPauseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetPauseResponse.ProtoReflect.Descriptor instead.
+func (*SetPauseResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+type GetSelfRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSelfRequest) Reset() {
+	*x = GetSelfRequest{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSelfRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSelfRequest) ProtoMessage() {}
+
+func (x *GetSelfRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSelfRequest.ProtoReflect.Descriptor instead.
+func (*GetSelfRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{8}
+}
+
+type GetSelfResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Empty for servers.
+	Owner string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	// Whether the agent reported recently.
+	Online bool `protobuf:"varint,3,opt,name=online,proto3" json:"online,omitempty"`
+	// Unset unless paused.
+	PausedUntil *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=paused_until,json=pausedUntil,proto3" json:"paused_until,omitempty"`
+	Away        Away                   `protobuf:"varint,5,opt,name=away,proto3,enum=freelane.v1.Away" json:"away,omitempty"`
+	// The pools it serves: a workstation's are its owner's runs-on labels.
+	Pools         []string `protobuf:"bytes,6,rep,name=pools,proto3" json:"pools,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSelfResponse) Reset() {
+	*x = GetSelfResponse{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSelfResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSelfResponse) ProtoMessage() {}
+
+func (x *GetSelfResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSelfResponse.ProtoReflect.Descriptor instead.
+func (*GetSelfResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetSelfResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GetSelfResponse) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *GetSelfResponse) GetOnline() bool {
+	if x != nil {
+		return x.Online
+	}
+	return false
+}
+
+func (x *GetSelfResponse) GetPausedUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PausedUntil
+	}
+	return nil
+}
+
+func (x *GetSelfResponse) GetAway() Away {
+	if x != nil {
+		return x.Away
+	}
+	return Away_AWAY_UNSPECIFIED
+}
+
+func (x *GetSelfResponse) GetPools() []string {
+	if x != nil {
+		return x.Pools
+	}
+	return nil
+}
+
 type ConnectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// GOARCH of the host, such as amd64 or arm64.
@@ -137,14 +659,17 @@ type ConnectRequest struct {
 	Pools   []string `protobuf:"bytes,3,rep,name=pools,proto3" json:"pools,omitempty"`
 	Version string   `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
 	// Whether the agent serves the actions cache to its runners.
-	Cache         bool `protobuf:"varint,5,opt,name=cache,proto3" json:"cache,omitempty"`
+	Cache bool `protobuf:"varint,5,opt,name=cache,proto3" json:"cache,omitempty"`
+	// Workstations name the guests they can start instead of pools; the control
+	// plane gives each its owner's pool for that platform.
+	Platforms     []*Platform `protobuf:"bytes,6,rep,name=platforms,proto3" json:"platforms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ConnectRequest) Reset() {
 	*x = ConnectRequest{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[2]
+	mi := &file_freelane_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -156,7 +681,7 @@ func (x *ConnectRequest) String() string {
 func (*ConnectRequest) ProtoMessage() {}
 
 func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[2]
+	mi := &file_freelane_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -169,7 +694,7 @@ func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectRequest.ProtoReflect.Descriptor instead.
 func (*ConnectRequest) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{2}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ConnectRequest) GetArch() string {
@@ -207,6 +732,77 @@ func (x *ConnectRequest) GetCache() bool {
 	return false
 }
 
+func (x *ConnectRequest) GetPlatforms() []*Platform {
+	if x != nil {
+		return x.Platforms
+	}
+	return nil
+}
+
+// Platform is a kind of guest a workstation starts, one per job.
+type Platform struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// linux, macos or windows. Guests run on the host's architecture.
+	Os string `protobuf:"bytes,1,opt,name=os,proto3" json:"os,omitempty"`
+	// The guest image's OS version, such as 26 (macOS) or 24.04 (Ubuntu).
+	OsVersion string `protobuf:"bytes,2,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	// How many of these guests run at once, within the agent's slots.
+	Slots         int32 `protobuf:"varint,3,opt,name=slots,proto3" json:"slots,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Platform) Reset() {
+	*x = Platform{}
+	mi := &file_freelane_v1_agent_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Platform) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Platform) ProtoMessage() {}
+
+func (x *Platform) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_agent_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Platform.ProtoReflect.Descriptor instead.
+func (*Platform) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Platform) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *Platform) GetOsVersion() string {
+	if x != nil {
+		return x.OsVersion
+	}
+	return ""
+}
+
+func (x *Platform) GetSlots() int32 {
+	if x != nil {
+		return x.Slots
+	}
+	return 0
+}
+
 type ConnectResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Command:
@@ -221,7 +817,7 @@ type ConnectResponse struct {
 
 func (x *ConnectResponse) Reset() {
 	*x = ConnectResponse{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[3]
+	mi := &file_freelane_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -233,7 +829,7 @@ func (x *ConnectResponse) String() string {
 func (*ConnectResponse) ProtoMessage() {}
 
 func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[3]
+	mi := &file_freelane_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -246,7 +842,7 @@ func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectResponse.ProtoReflect.Descriptor instead.
 func (*ConnectResponse) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ConnectResponse) GetCommand() isConnectResponse_Command {
@@ -311,17 +907,22 @@ type StartRunner struct {
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Pool  string                 `protobuf:"bytes,2,opt,name=pool,proto3" json:"pool,omitempty"`
 	// Single-use registration for this runner only.
-	JitConfig     string `protobuf:"bytes,3,opt,name=jit_config,json=jitConfig,proto3" json:"jit_config,omitempty"`
-	Image         string `protobuf:"bytes,4,opt,name=image,proto3" json:"image,omitempty"`
-	NanoCpus      int64  `protobuf:"varint,5,opt,name=nano_cpus,json=nanoCpus,proto3" json:"nano_cpus,omitempty"`
-	MemoryBytes   int64  `protobuf:"varint,6,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	JitConfig   string `protobuf:"bytes,3,opt,name=jit_config,json=jitConfig,proto3" json:"jit_config,omitempty"`
+	Image       string `protobuf:"bytes,4,opt,name=image,proto3" json:"image,omitempty"`
+	NanoCpus    int64  `protobuf:"varint,5,opt,name=nano_cpus,json=nanoCpus,proto3" json:"nano_cpus,omitempty"`
+	MemoryBytes int64  `protobuf:"varint,6,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	// linux, macos or windows: which guest runs it.
+	Os string `protobuf:"bytes,7,opt,name=os,proto3" json:"os,omitempty"`
+	// A workstation's owner, the only GitHub login whose jobs the runner may run.
+	// Empty on servers.
+	Owner         string `protobuf:"bytes,8,opt,name=owner,proto3" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartRunner) Reset() {
 	*x = StartRunner{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[4]
+	mi := &file_freelane_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -333,7 +934,7 @@ func (x *StartRunner) String() string {
 func (*StartRunner) ProtoMessage() {}
 
 func (x *StartRunner) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[4]
+	mi := &file_freelane_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -346,7 +947,7 @@ func (x *StartRunner) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRunner.ProtoReflect.Descriptor instead.
 func (*StartRunner) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *StartRunner) GetName() string {
@@ -391,6 +992,20 @@ func (x *StartRunner) GetMemoryBytes() int64 {
 	return 0
 }
 
+func (x *StartRunner) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *StartRunner) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
 type RemoveRunner struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -400,7 +1015,7 @@ type RemoveRunner struct {
 
 func (x *RemoveRunner) Reset() {
 	*x = RemoveRunner{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[5]
+	mi := &file_freelane_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -412,7 +1027,7 @@ func (x *RemoveRunner) String() string {
 func (*RemoveRunner) ProtoMessage() {}
 
 func (x *RemoveRunner) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[5]
+	mi := &file_freelane_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -425,7 +1040,7 @@ func (x *RemoveRunner) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRunner.ProtoReflect.Descriptor instead.
 func (*RemoveRunner) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RemoveRunner) GetName() string {
@@ -445,7 +1060,7 @@ type Ping struct {
 
 func (x *Ping) Reset() {
 	*x = Ping{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[6]
+	mi := &file_freelane_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -457,7 +1072,7 @@ func (x *Ping) String() string {
 func (*Ping) ProtoMessage() {}
 
 func (x *Ping) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[6]
+	mi := &file_freelane_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -470,7 +1085,7 @@ func (x *Ping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ping.ProtoReflect.Descriptor instead.
 func (*Ping) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Ping) GetReportEvery() *durationpb.Duration {
@@ -489,14 +1104,16 @@ type ReportRequest struct {
 	Failed []string `protobuf:"bytes,2,rep,name=failed,proto3" json:"failed,omitempty"`
 	// Runners the agent is still starting, such as while it pulls their image.
 	// A starting runner the agent doesn't mention lost its start command.
-	Starting      []string `protobuf:"bytes,3,rep,name=starting,proto3" json:"starting,omitempty"`
+	Starting []string `protobuf:"bytes,3,rep,name=starting,proto3" json:"starting,omitempty"`
+	// Why a workstation takes no new jobs now. Unspecified when it does.
+	Away          Away `protobuf:"varint,4,opt,name=away,proto3,enum=freelane.v1.Away" json:"away,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportRequest) Reset() {
 	*x = ReportRequest{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[7]
+	mi := &file_freelane_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -508,7 +1125,7 @@ func (x *ReportRequest) String() string {
 func (*ReportRequest) ProtoMessage() {}
 
 func (x *ReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[7]
+	mi := &file_freelane_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -521,7 +1138,7 @@ func (x *ReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRequest.ProtoReflect.Descriptor instead.
 func (*ReportRequest) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ReportRequest) GetRunners() []string {
@@ -545,6 +1162,13 @@ func (x *ReportRequest) GetStarting() []string {
 	return nil
 }
 
+func (x *ReportRequest) GetAway() Away {
+	if x != nil {
+		return x.Away
+	}
+	return Away_AWAY_UNSPECIFIED
+}
+
 type ReportResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Containers the agent must remove: finished, unwanted or unknown.
@@ -555,7 +1179,7 @@ type ReportResponse struct {
 
 func (x *ReportResponse) Reset() {
 	*x = ReportResponse{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[8]
+	mi := &file_freelane_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -567,7 +1191,7 @@ func (x *ReportResponse) String() string {
 func (*ReportResponse) ProtoMessage() {}
 
 func (x *ReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[8]
+	mi := &file_freelane_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -580,7 +1204,7 @@ func (x *ReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportResponse.ProtoReflect.Descriptor instead.
 func (*ReportResponse) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ReportResponse) GetRemove() []string {
@@ -608,7 +1232,7 @@ type CacheCaller struct {
 
 func (x *CacheCaller) Reset() {
 	*x = CacheCaller{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[9]
+	mi := &file_freelane_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -620,7 +1244,7 @@ func (x *CacheCaller) String() string {
 func (*CacheCaller) ProtoMessage() {}
 
 func (x *CacheCaller) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[9]
+	mi := &file_freelane_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -633,7 +1257,7 @@ func (x *CacheCaller) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CacheCaller.ProtoReflect.Descriptor instead.
 func (*CacheCaller) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CacheCaller) GetRunner() string {
@@ -676,7 +1300,7 @@ type LookupCacheRequest struct {
 
 func (x *LookupCacheRequest) Reset() {
 	*x = LookupCacheRequest{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[10]
+	mi := &file_freelane_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -688,7 +1312,7 @@ func (x *LookupCacheRequest) String() string {
 func (*LookupCacheRequest) ProtoMessage() {}
 
 func (x *LookupCacheRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[10]
+	mi := &file_freelane_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -701,7 +1325,7 @@ func (x *LookupCacheRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupCacheRequest.ProtoReflect.Descriptor instead.
 func (*LookupCacheRequest) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *LookupCacheRequest) GetCaller() *CacheCaller {
@@ -744,7 +1368,7 @@ type LookupCacheResponse struct {
 
 func (x *LookupCacheResponse) Reset() {
 	*x = LookupCacheResponse{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[11]
+	mi := &file_freelane_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -756,7 +1380,7 @@ func (x *LookupCacheResponse) String() string {
 func (*LookupCacheResponse) ProtoMessage() {}
 
 func (x *LookupCacheResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[11]
+	mi := &file_freelane_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -769,7 +1393,7 @@ func (x *LookupCacheResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupCacheResponse.ProtoReflect.Descriptor instead.
 func (*LookupCacheResponse) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *LookupCacheResponse) GetFound() bool {
@@ -804,7 +1428,7 @@ type ReserveCacheRequest struct {
 
 func (x *ReserveCacheRequest) Reset() {
 	*x = ReserveCacheRequest{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[12]
+	mi := &file_freelane_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -816,7 +1440,7 @@ func (x *ReserveCacheRequest) String() string {
 func (*ReserveCacheRequest) ProtoMessage() {}
 
 func (x *ReserveCacheRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[12]
+	mi := &file_freelane_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -829,7 +1453,7 @@ func (x *ReserveCacheRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReserveCacheRequest.ProtoReflect.Descriptor instead.
 func (*ReserveCacheRequest) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ReserveCacheRequest) GetCaller() *CacheCaller {
@@ -868,7 +1492,7 @@ type ReserveCacheResponse struct {
 
 func (x *ReserveCacheResponse) Reset() {
 	*x = ReserveCacheResponse{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[13]
+	mi := &file_freelane_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -880,7 +1504,7 @@ func (x *ReserveCacheResponse) String() string {
 func (*ReserveCacheResponse) ProtoMessage() {}
 
 func (x *ReserveCacheResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[13]
+	mi := &file_freelane_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -893,7 +1517,7 @@ func (x *ReserveCacheResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReserveCacheResponse.ProtoReflect.Descriptor instead.
 func (*ReserveCacheResponse) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ReserveCacheResponse) GetOk() bool {
@@ -935,7 +1559,7 @@ type CommitCacheRequest struct {
 
 func (x *CommitCacheRequest) Reset() {
 	*x = CommitCacheRequest{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[14]
+	mi := &file_freelane_v1_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -947,7 +1571,7 @@ func (x *CommitCacheRequest) String() string {
 func (*CommitCacheRequest) ProtoMessage() {}
 
 func (x *CommitCacheRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[14]
+	mi := &file_freelane_v1_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -960,7 +1584,7 @@ func (x *CommitCacheRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitCacheRequest.ProtoReflect.Descriptor instead.
 func (*CommitCacheRequest) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CommitCacheRequest) GetCaller() *CacheCaller {
@@ -992,7 +1616,7 @@ type CommitCacheResponse struct {
 
 func (x *CommitCacheResponse) Reset() {
 	*x = CommitCacheResponse{}
-	mi := &file_freelane_v1_agent_proto_msgTypes[15]
+	mi := &file_freelane_v1_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +1628,7 @@ func (x *CommitCacheResponse) String() string {
 func (*CommitCacheResponse) ProtoMessage() {}
 
 func (x *CommitCacheResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_agent_proto_msgTypes[15]
+	mi := &file_freelane_v1_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,14 +1641,14 @@ func (x *CommitCacheResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitCacheResponse.ProtoReflect.Descriptor instead.
 func (*CommitCacheResponse) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_freelane_v1_agent_proto_rawDescGZIP(), []int{24}
 }
 
 var File_freelane_v1_agent_proto protoreflect.FileDescriptor
 
 const file_freelane_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x17freelane/v1/agent.proto\x12\vfreelane.v1\x1a\x1egoogle/protobuf/duration.proto\"%\n" +
+	"\x17freelane/v1/agent.proto\x12\vfreelane.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"%\n" +
 	"\rEnrollRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\"_\n" +
 	"\x0eEnrollResponse\x12\x19\n" +
@@ -1032,18 +1656,60 @@ const file_freelane_v1_agent_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"credential\x18\x03 \x01(\tR\n" +
-	"credential\"\x80\x01\n" +
+	"credential\"Q\n" +
+	"\x17StartDeviceLoginRequest\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x0e\n" +
+	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
+	"\x04arch\x18\x03 \x01(\tR\x04arch\"\xec\x01\n" +
+	"\x18StartDeviceLoginResponse\x12\x1f\n" +
+	"\vdevice_code\x18\x01 \x01(\tR\n" +
+	"deviceCode\x12\x1b\n" +
+	"\tuser_code\x18\x02 \x01(\tR\buserCode\x12\x1d\n" +
+	"\n" +
+	"verify_url\x18\x03 \x01(\tR\tverifyUrl\x128\n" +
+	"\n" +
+	"poll_every\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\tpollEvery\x129\n" +
+	"\n" +
+	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\";\n" +
+	"\x18FinishDeviceLoginRequest\x12\x1f\n" +
+	"\vdevice_code\x18\x01 \x01(\tR\n" +
+	"deviceCode\"\x9a\x01\n" +
+	"\x19FinishDeviceLoginResponse\x12\x18\n" +
+	"\apending\x18\x01 \x01(\bR\apending\x12\x19\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1e\n" +
+	"\n" +
+	"credential\x18\x04 \x01(\tR\n" +
+	"credential\x12\x14\n" +
+	"\x05owner\x18\x05 \x01(\tR\x05owner\"C\n" +
+	"\x0fSetPauseRequest\x120\n" +
+	"\x05until\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"\x12\n" +
+	"\x10SetPauseResponse\"\x10\n" +
+	"\x0eGetSelfRequest\"\xcf\x01\n" +
+	"\x0fGetSelfResponse\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x16\n" +
+	"\x06online\x18\x03 \x01(\bR\x06online\x12=\n" +
+	"\fpaused_until\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vpausedUntil\x12%\n" +
+	"\x04away\x18\x05 \x01(\x0e2\x11.freelane.v1.AwayR\x04away\x12\x14\n" +
+	"\x05pools\x18\x06 \x03(\tR\x05pools\"\xb5\x01\n" +
 	"\x0eConnectRequest\x12\x12\n" +
 	"\x04arch\x18\x01 \x01(\tR\x04arch\x12\x14\n" +
 	"\x05slots\x18\x02 \x01(\x05R\x05slots\x12\x14\n" +
 	"\x05pools\x18\x03 \x03(\tR\x05pools\x12\x18\n" +
 	"\aversion\x18\x04 \x01(\tR\aversion\x12\x14\n" +
-	"\x05cache\x18\x05 \x01(\bR\x05cache\"\xac\x01\n" +
+	"\x05cache\x18\x05 \x01(\bR\x05cache\x123\n" +
+	"\tplatforms\x18\x06 \x03(\v2\x15.freelane.v1.PlatformR\tplatforms\"O\n" +
+	"\bPlatform\x12\x0e\n" +
+	"\x02os\x18\x01 \x01(\tR\x02os\x12\x1d\n" +
+	"\n" +
+	"os_version\x18\x02 \x01(\tR\tosVersion\x12\x14\n" +
+	"\x05slots\x18\x03 \x01(\x05R\x05slots\"\xac\x01\n" +
 	"\x0fConnectResponse\x120\n" +
 	"\x05start\x18\x01 \x01(\v2\x18.freelane.v1.StartRunnerH\x00R\x05start\x123\n" +
 	"\x06remove\x18\x02 \x01(\v2\x19.freelane.v1.RemoveRunnerH\x00R\x06remove\x12'\n" +
 	"\x04ping\x18\x03 \x01(\v2\x11.freelane.v1.PingH\x00R\x04pingB\t\n" +
-	"\acommand\"\xaa\x01\n" +
+	"\acommand\"\xd0\x01\n" +
 	"\vStartRunner\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04pool\x18\x02 \x01(\tR\x04pool\x12\x1d\n" +
@@ -1051,15 +1717,18 @@ const file_freelane_v1_agent_proto_rawDesc = "" +
 	"jit_config\x18\x03 \x01(\tR\tjitConfig\x12\x14\n" +
 	"\x05image\x18\x04 \x01(\tR\x05image\x12\x1b\n" +
 	"\tnano_cpus\x18\x05 \x01(\x03R\bnanoCpus\x12!\n" +
-	"\fmemory_bytes\x18\x06 \x01(\x03R\vmemoryBytes\"\"\n" +
+	"\fmemory_bytes\x18\x06 \x01(\x03R\vmemoryBytes\x12\x0e\n" +
+	"\x02os\x18\a \x01(\tR\x02os\x12\x14\n" +
+	"\x05owner\x18\b \x01(\tR\x05owner\"\"\n" +
 	"\fRemoveRunner\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"D\n" +
 	"\x04Ping\x12<\n" +
-	"\freport_every\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\vreportEvery\"]\n" +
+	"\freport_every\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\vreportEvery\"\x84\x01\n" +
 	"\rReportRequest\x12\x18\n" +
 	"\arunners\x18\x01 \x03(\tR\arunners\x12\x16\n" +
 	"\x06failed\x18\x02 \x03(\tR\x06failed\x12\x1a\n" +
-	"\bstarting\x18\x03 \x03(\tR\bstarting\"(\n" +
+	"\bstarting\x18\x03 \x03(\tR\bstarting\x12%\n" +
+	"\x04away\x18\x04 \x01(\x0e2\x11.freelane.v1.AwayR\x04away\"(\n" +
 	"\x0eReportResponse\x12\x16\n" +
 	"\x06remove\x18\x01 \x03(\tR\x06remove\"y\n" +
 	"\vCacheCaller\x12\x16\n" +
@@ -1094,9 +1763,17 @@ const file_freelane_v1_agent_proto_rawDesc = "" +
 	"\bentry_id\x18\x02 \x01(\x03R\aentryId\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\"\x15\n" +
-	"\x13CommitCacheResponse2\xe1\x03\n" +
+	"\x13CommitCacheResponse*B\n" +
+	"\x04Away\x12\x14\n" +
+	"\x10AWAY_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fAWAY_ON_BATTERY\x10\x01\x12\x0f\n" +
+	"\vAWAY_IN_USE\x10\x022\xbd\x06\n" +
 	"\fAgentService\x12C\n" +
-	"\x06Enroll\x12\x1a.freelane.v1.EnrollRequest\x1a\x1b.freelane.v1.EnrollResponse\"\x00\x12H\n" +
+	"\x06Enroll\x12\x1a.freelane.v1.EnrollRequest\x1a\x1b.freelane.v1.EnrollResponse\"\x00\x12a\n" +
+	"\x10StartDeviceLogin\x12$.freelane.v1.StartDeviceLoginRequest\x1a%.freelane.v1.StartDeviceLoginResponse\"\x00\x12d\n" +
+	"\x11FinishDeviceLogin\x12%.freelane.v1.FinishDeviceLoginRequest\x1a&.freelane.v1.FinishDeviceLoginResponse\"\x00\x12I\n" +
+	"\bSetPause\x12\x1c.freelane.v1.SetPauseRequest\x1a\x1d.freelane.v1.SetPauseResponse\"\x00\x12F\n" +
+	"\aGetSelf\x12\x1b.freelane.v1.GetSelfRequest\x1a\x1c.freelane.v1.GetSelfResponse\"\x00\x12H\n" +
 	"\aConnect\x12\x1b.freelane.v1.ConnectRequest\x1a\x1c.freelane.v1.ConnectResponse\"\x000\x01\x12C\n" +
 	"\x06Report\x12\x1a.freelane.v1.ReportRequest\x1a\x1b.freelane.v1.ReportResponse\"\x00\x12R\n" +
 	"\vLookupCache\x12\x1f.freelane.v1.LookupCacheRequest\x1a .freelane.v1.LookupCacheResponse\"\x00\x12U\n" +
@@ -1115,51 +1792,78 @@ func file_freelane_v1_agent_proto_rawDescGZIP() []byte {
 	return file_freelane_v1_agent_proto_rawDescData
 }
 
-var file_freelane_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_freelane_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_freelane_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_freelane_v1_agent_proto_goTypes = []any{
-	(*EnrollRequest)(nil),        // 0: freelane.v1.EnrollRequest
-	(*EnrollResponse)(nil),       // 1: freelane.v1.EnrollResponse
-	(*ConnectRequest)(nil),       // 2: freelane.v1.ConnectRequest
-	(*ConnectResponse)(nil),      // 3: freelane.v1.ConnectResponse
-	(*StartRunner)(nil),          // 4: freelane.v1.StartRunner
-	(*RemoveRunner)(nil),         // 5: freelane.v1.RemoveRunner
-	(*Ping)(nil),                 // 6: freelane.v1.Ping
-	(*ReportRequest)(nil),        // 7: freelane.v1.ReportRequest
-	(*ReportResponse)(nil),       // 8: freelane.v1.ReportResponse
-	(*CacheCaller)(nil),          // 9: freelane.v1.CacheCaller
-	(*LookupCacheRequest)(nil),   // 10: freelane.v1.LookupCacheRequest
-	(*LookupCacheResponse)(nil),  // 11: freelane.v1.LookupCacheResponse
-	(*ReserveCacheRequest)(nil),  // 12: freelane.v1.ReserveCacheRequest
-	(*ReserveCacheResponse)(nil), // 13: freelane.v1.ReserveCacheResponse
-	(*CommitCacheRequest)(nil),   // 14: freelane.v1.CommitCacheRequest
-	(*CommitCacheResponse)(nil),  // 15: freelane.v1.CommitCacheResponse
-	(*durationpb.Duration)(nil),  // 16: google.protobuf.Duration
+	(Away)(0),                         // 0: freelane.v1.Away
+	(*EnrollRequest)(nil),             // 1: freelane.v1.EnrollRequest
+	(*EnrollResponse)(nil),            // 2: freelane.v1.EnrollResponse
+	(*StartDeviceLoginRequest)(nil),   // 3: freelane.v1.StartDeviceLoginRequest
+	(*StartDeviceLoginResponse)(nil),  // 4: freelane.v1.StartDeviceLoginResponse
+	(*FinishDeviceLoginRequest)(nil),  // 5: freelane.v1.FinishDeviceLoginRequest
+	(*FinishDeviceLoginResponse)(nil), // 6: freelane.v1.FinishDeviceLoginResponse
+	(*SetPauseRequest)(nil),           // 7: freelane.v1.SetPauseRequest
+	(*SetPauseResponse)(nil),          // 8: freelane.v1.SetPauseResponse
+	(*GetSelfRequest)(nil),            // 9: freelane.v1.GetSelfRequest
+	(*GetSelfResponse)(nil),           // 10: freelane.v1.GetSelfResponse
+	(*ConnectRequest)(nil),            // 11: freelane.v1.ConnectRequest
+	(*Platform)(nil),                  // 12: freelane.v1.Platform
+	(*ConnectResponse)(nil),           // 13: freelane.v1.ConnectResponse
+	(*StartRunner)(nil),               // 14: freelane.v1.StartRunner
+	(*RemoveRunner)(nil),              // 15: freelane.v1.RemoveRunner
+	(*Ping)(nil),                      // 16: freelane.v1.Ping
+	(*ReportRequest)(nil),             // 17: freelane.v1.ReportRequest
+	(*ReportResponse)(nil),            // 18: freelane.v1.ReportResponse
+	(*CacheCaller)(nil),               // 19: freelane.v1.CacheCaller
+	(*LookupCacheRequest)(nil),        // 20: freelane.v1.LookupCacheRequest
+	(*LookupCacheResponse)(nil),       // 21: freelane.v1.LookupCacheResponse
+	(*ReserveCacheRequest)(nil),       // 22: freelane.v1.ReserveCacheRequest
+	(*ReserveCacheResponse)(nil),      // 23: freelane.v1.ReserveCacheResponse
+	(*CommitCacheRequest)(nil),        // 24: freelane.v1.CommitCacheRequest
+	(*CommitCacheResponse)(nil),       // 25: freelane.v1.CommitCacheResponse
+	(*durationpb.Duration)(nil),       // 26: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),     // 27: google.protobuf.Timestamp
 }
 var file_freelane_v1_agent_proto_depIdxs = []int32{
-	4,  // 0: freelane.v1.ConnectResponse.start:type_name -> freelane.v1.StartRunner
-	5,  // 1: freelane.v1.ConnectResponse.remove:type_name -> freelane.v1.RemoveRunner
-	6,  // 2: freelane.v1.ConnectResponse.ping:type_name -> freelane.v1.Ping
-	16, // 3: freelane.v1.Ping.report_every:type_name -> google.protobuf.Duration
-	9,  // 4: freelane.v1.LookupCacheRequest.caller:type_name -> freelane.v1.CacheCaller
-	9,  // 5: freelane.v1.ReserveCacheRequest.caller:type_name -> freelane.v1.CacheCaller
-	9,  // 6: freelane.v1.CommitCacheRequest.caller:type_name -> freelane.v1.CacheCaller
-	0,  // 7: freelane.v1.AgentService.Enroll:input_type -> freelane.v1.EnrollRequest
-	2,  // 8: freelane.v1.AgentService.Connect:input_type -> freelane.v1.ConnectRequest
-	7,  // 9: freelane.v1.AgentService.Report:input_type -> freelane.v1.ReportRequest
-	10, // 10: freelane.v1.AgentService.LookupCache:input_type -> freelane.v1.LookupCacheRequest
-	12, // 11: freelane.v1.AgentService.ReserveCache:input_type -> freelane.v1.ReserveCacheRequest
-	14, // 12: freelane.v1.AgentService.CommitCache:input_type -> freelane.v1.CommitCacheRequest
-	1,  // 13: freelane.v1.AgentService.Enroll:output_type -> freelane.v1.EnrollResponse
-	3,  // 14: freelane.v1.AgentService.Connect:output_type -> freelane.v1.ConnectResponse
-	8,  // 15: freelane.v1.AgentService.Report:output_type -> freelane.v1.ReportResponse
-	11, // 16: freelane.v1.AgentService.LookupCache:output_type -> freelane.v1.LookupCacheResponse
-	13, // 17: freelane.v1.AgentService.ReserveCache:output_type -> freelane.v1.ReserveCacheResponse
-	15, // 18: freelane.v1.AgentService.CommitCache:output_type -> freelane.v1.CommitCacheResponse
-	13, // [13:19] is the sub-list for method output_type
-	7,  // [7:13] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	26, // 0: freelane.v1.StartDeviceLoginResponse.poll_every:type_name -> google.protobuf.Duration
+	27, // 1: freelane.v1.StartDeviceLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
+	27, // 2: freelane.v1.SetPauseRequest.until:type_name -> google.protobuf.Timestamp
+	27, // 3: freelane.v1.GetSelfResponse.paused_until:type_name -> google.protobuf.Timestamp
+	0,  // 4: freelane.v1.GetSelfResponse.away:type_name -> freelane.v1.Away
+	12, // 5: freelane.v1.ConnectRequest.platforms:type_name -> freelane.v1.Platform
+	14, // 6: freelane.v1.ConnectResponse.start:type_name -> freelane.v1.StartRunner
+	15, // 7: freelane.v1.ConnectResponse.remove:type_name -> freelane.v1.RemoveRunner
+	16, // 8: freelane.v1.ConnectResponse.ping:type_name -> freelane.v1.Ping
+	26, // 9: freelane.v1.Ping.report_every:type_name -> google.protobuf.Duration
+	0,  // 10: freelane.v1.ReportRequest.away:type_name -> freelane.v1.Away
+	19, // 11: freelane.v1.LookupCacheRequest.caller:type_name -> freelane.v1.CacheCaller
+	19, // 12: freelane.v1.ReserveCacheRequest.caller:type_name -> freelane.v1.CacheCaller
+	19, // 13: freelane.v1.CommitCacheRequest.caller:type_name -> freelane.v1.CacheCaller
+	1,  // 14: freelane.v1.AgentService.Enroll:input_type -> freelane.v1.EnrollRequest
+	3,  // 15: freelane.v1.AgentService.StartDeviceLogin:input_type -> freelane.v1.StartDeviceLoginRequest
+	5,  // 16: freelane.v1.AgentService.FinishDeviceLogin:input_type -> freelane.v1.FinishDeviceLoginRequest
+	7,  // 17: freelane.v1.AgentService.SetPause:input_type -> freelane.v1.SetPauseRequest
+	9,  // 18: freelane.v1.AgentService.GetSelf:input_type -> freelane.v1.GetSelfRequest
+	11, // 19: freelane.v1.AgentService.Connect:input_type -> freelane.v1.ConnectRequest
+	17, // 20: freelane.v1.AgentService.Report:input_type -> freelane.v1.ReportRequest
+	20, // 21: freelane.v1.AgentService.LookupCache:input_type -> freelane.v1.LookupCacheRequest
+	22, // 22: freelane.v1.AgentService.ReserveCache:input_type -> freelane.v1.ReserveCacheRequest
+	24, // 23: freelane.v1.AgentService.CommitCache:input_type -> freelane.v1.CommitCacheRequest
+	2,  // 24: freelane.v1.AgentService.Enroll:output_type -> freelane.v1.EnrollResponse
+	4,  // 25: freelane.v1.AgentService.StartDeviceLogin:output_type -> freelane.v1.StartDeviceLoginResponse
+	6,  // 26: freelane.v1.AgentService.FinishDeviceLogin:output_type -> freelane.v1.FinishDeviceLoginResponse
+	8,  // 27: freelane.v1.AgentService.SetPause:output_type -> freelane.v1.SetPauseResponse
+	10, // 28: freelane.v1.AgentService.GetSelf:output_type -> freelane.v1.GetSelfResponse
+	13, // 29: freelane.v1.AgentService.Connect:output_type -> freelane.v1.ConnectResponse
+	18, // 30: freelane.v1.AgentService.Report:output_type -> freelane.v1.ReportResponse
+	21, // 31: freelane.v1.AgentService.LookupCache:output_type -> freelane.v1.LookupCacheResponse
+	23, // 32: freelane.v1.AgentService.ReserveCache:output_type -> freelane.v1.ReserveCacheResponse
+	25, // 33: freelane.v1.AgentService.CommitCache:output_type -> freelane.v1.CommitCacheResponse
+	24, // [24:34] is the sub-list for method output_type
+	14, // [14:24] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_freelane_v1_agent_proto_init() }
@@ -1167,7 +1871,7 @@ func file_freelane_v1_agent_proto_init() {
 	if File_freelane_v1_agent_proto != nil {
 		return
 	}
-	file_freelane_v1_agent_proto_msgTypes[3].OneofWrappers = []any{
+	file_freelane_v1_agent_proto_msgTypes[12].OneofWrappers = []any{
 		(*ConnectResponse_Start)(nil),
 		(*ConnectResponse_Remove)(nil),
 		(*ConnectResponse_Ping)(nil),
@@ -1177,13 +1881,14 @@ func file_freelane_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_freelane_v1_agent_proto_rawDesc), len(file_freelane_v1_agent_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   16,
+			NumEnums:      1,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_freelane_v1_agent_proto_goTypes,
 		DependencyIndexes: file_freelane_v1_agent_proto_depIdxs,
+		EnumInfos:         file_freelane_v1_agent_proto_enumTypes,
 		MessageInfos:      file_freelane_v1_agent_proto_msgTypes,
 	}.Build()
 	File_freelane_v1_agent_proto = out.File

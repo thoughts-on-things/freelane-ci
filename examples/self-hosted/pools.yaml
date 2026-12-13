@@ -14,3 +14,8 @@ pools:
     cpus: 2
     memory: 4g
     max_runners: 2
+
+# Lets people connect their own computers with `freelane-agent up`. Each computer runs only its
+# owner's jobs; the router sends them there when free minutes run out.
+workstations:
+  scope: my-org

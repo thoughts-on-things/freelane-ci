@@ -67,6 +67,8 @@ type fixture struct {
 	client freelanev1connect.AgentServiceClient
 }
 
+var testWorkstations = store.Workstations{Scope: "my-org", RunnerGroupID: 1, MaxRunners: 4, Image: "runner:1"}
+
 func newFixture(t *testing.T, withCache bool) *fixture {
 	t.Helper()
 	s := storetest.New(t)
@@ -74,7 +76,7 @@ func newFixture(t *testing.T, withCache bool) *fixture {
 	must(t, s.SyncPools(ctx, []store.Pool{
 		{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "runner:1", NanoCPUs: 2e9, MemoryBytes: 4 << 30, MaxRunners: 2},
 		{Name: "arm", Scope: "my-org", RunnerGroupID: 1, Arch: "arm64", Image: "runner:1", MaxRunners: 1},
-	}))
+	}, &testWorkstations))
 	must(t, s.SetScaleSetID(ctx, "pool", 77))
 	listenCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -85,7 +87,7 @@ func newFixture(t *testing.T, withCache bool) *fixture {
 		a = archives.New(fakeBucket{}, "freelane/", 1<<20)
 	}
 	gh := &fakeGitHub{}
-	svc := New(s, gh, a, func() time.Time { return t0 }, slog.New(slog.DiscardHandler))
+	svc := New(s, gh, Config{Archives: a, Workstations: &testWorkstations, PublicURL: "https://ci.example.com"}, func() time.Time { return t0 }, slog.New(slog.DiscardHandler))
 	svc.ping = 50 * time.Millisecond
 	mux := http.NewServeMux()
 	mux.Handle(freelanev1connect.NewAgentServiceHandler(svc))

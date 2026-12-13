@@ -48,7 +48,7 @@ func TestSweep(t *testing.T) {
 	ctx := t.Context()
 	now := t0.Add(30 * 24 * time.Hour)
 
-	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}))
+	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}, nil))
 	must(t, s.CreateEnrollmentToken(ctx, []byte("t"), "box", "octocat", now))
 	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), "", t0)
 	must(t, err)
@@ -66,7 +66,7 @@ func TestSweep(t *testing.T) {
 	must(t, err)
 	must(t, s.CommitCache(ctx, stale, entry, now.Add(-8*24*time.Hour)))
 	must(t, s.SetScaleSetID(ctx, "pool", 11))
-	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "other-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}))
+	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "other-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}, nil))
 
 	gh, bucket := &fakeGitHub{}, &fakeBucket{}
 	at := now.Add(-6 * time.Minute)
@@ -100,7 +100,7 @@ func TestSweep(t *testing.T) {
 func TestSweepAfterAnOutageKeepsRunners(t *testing.T) {
 	s := storetest.New(t)
 	ctx := t.Context()
-	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}))
+	must(t, s.SyncPools(ctx, []store.Pool{{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 1}}, nil))
 	must(t, s.CreateEnrollmentToken(ctx, []byte("t"), "box", "octocat", t0.Add(time.Hour)))
 	agent, err := s.Enroll(ctx, []byte("t"), []byte("c"), "", t0)
 	must(t, err)

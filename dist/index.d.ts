@@ -13,6 +13,7 @@ export { displayUnit, quotaFor, roundQuota } from "./quota";
 export { resolveFreelane } from "./resolve";
 export { formatValidation, validateConfigFile } from "./schema";
 export { applySelfHostedCapacity, freelanePool, isSelfHosted, routeContextFromEvent, selfHostedSlots, withoutRunnerState } from "./self-hosted";
+export type { RunStarter } from "./self-hosted";
 export { formatUsageReport, usageReport } from "./usage";
 export { applyUsageState, applyUsageStateIfPresent, DEFAULT_USAGE_STATE, loadUsageState } from "./usage-state";
 export type { Candidate, DefaultsConfig, FreelaneConfig, JobConfig, PaidPolicy, ProviderConfig, ProviderKind, RouteContext, QuotaUnit, RoutingDecision, RunnerArch, RunnerOption, RunnerOs } from "./types";

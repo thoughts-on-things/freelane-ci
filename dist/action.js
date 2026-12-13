@@ -35219,7 +35219,10 @@ function validateProvider(path, id, provider) {
   if (provider.kind !== void 0 && provider.kind !== "self_hosted") {
     throw new Error(`${path}: providers.${id}.kind must be self_hosted`);
   }
-  if (provider.kind === "self_hosted" && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
+  if (provider.workstations !== void 0 && (provider.kind !== "self_hosted" || provider.freelane_url === void 0)) {
+    throw new Error(`${path}: providers.${id}.workstations needs kind: self_hosted and freelane_url`);
+  }
+  if (provider.kind === "self_hosted" && !provider.workstations && !(Array.isArray(provider.labels) && provider.labels.length) && !provider.runner) {
     throw new Error(`${path}: providers.${id} is self_hosted and needs labels`);
   }
   validateOsVersion(path, `providers.${id}`, provider.os_version);
@@ -35516,6 +35519,7 @@ function selfHostedSkipReason(provider, job, context = {}) {
   if (context.repositoryPrivate === false && !provider.allow_public) return "public repository";
   if (context.forkPullRequest) return "pull request from a fork";
   if (job.needs_docker) return "job needs Docker";
+  if (provider.workstations) return context.workstationRefusal ?? workstationSkipReason(provider, job);
   if (provider.os && provider.os !== job.os) return `pool serves ${provider.os}`;
   const poolArch = archFor(provider.os, provider.arch);
   if (poolArch !== archFor(job.os, job.arch)) return `pool serves ${poolArch}`;
@@ -35528,9 +35532,26 @@ function selfHostedSlots(provider) {
   const free = provider.free_slots ?? provider.max_concurrency ?? 1;
   return free + (provider.max_queue ?? 0);
 }
+function workstationFor(provider, job) {
+  return platformOffers(provider, job).find((offer) => offer.free_slots + (provider.max_queue ?? 0) > 0);
+}
+function platformOffers(provider, job) {
+  const arch2 = archFor(job.os, job.arch);
+  return (provider.workstation_offers ?? []).filter(
+    (offer) => offer.os === job.os && offer.arch === arch2 && (job.os_version === void 0 || offer.os_version === job.os_version)
+  );
+}
+function workstationSkipReason(provider, job) {
+  if (!provider.workstation_offers?.length) return "none of your workstations is online and free to take jobs";
+  if (!platformOffers(provider, job).length) {
+    return `none of your workstations runs ${job.os}${job.os_version ? ` ${job.os_version}` : ""} on ${archFor(job.os, job.arch)}`;
+  }
+  return workstationFor(provider, job) ? void 0 : "your workstations are busy";
+}
 function selfHostedRunner(providerId, provider, job, context) {
-  const labels = selfHostedLabels(provider);
-  if (!labels.length || selfHostedSkipReason(provider, job, context)) return void 0;
+  if (selfHostedSkipReason(provider, job, context)) return void 0;
+  const labels = provider.workstations ? [workstationFor(provider, job).pool] : selfHostedLabels(provider);
+  if (!labels.length) return void 0;
   return {
     provider: providerId,
     runner: labels,
@@ -35539,7 +35560,12 @@ function selfHostedRunner(providerId, provider, job, context) {
     quotaUnit: "unlimited"
   };
 }
-function consumeSelfHostedSlot(provider) {
+function consumeSelfHostedSlot(provider, runner) {
+  if (provider.workstations) {
+    const pool = Array.isArray(runner) ? runner[0] : runner;
+    provider.workstation_offers = provider.workstation_offers?.map((offer) => offer.pool === pool ? { ...offer, free_slots: offer.free_slots - 1 } : offer);
+    return;
+  }
   provider.free_slots = (provider.free_slots ?? provider.max_concurrency ?? 1) - 1;
 }
 async function applySelfHostedCapacity(config, options) {
@@ -35551,6 +35577,10 @@ async function applySelfHostedCapacity(config, options) {
   let activeJobs;
   const providers = { ...config.providers };
   for (const [id, provider] of entries) {
+    if (provider.workstations) {
+      providers[id] = { ...provider, workstation_offers: await freelaneWorkstations(provider, options, fetchImpl) };
+      continue;
+    }
     if (provider.freelane_url) {
       providers[id] = { ...provider, free_slots: await freelaneCapacity(provider, options, fetchImpl) };
       continue;
@@ -35586,22 +35616,44 @@ function freelanePool(provider) {
 async function freelaneCapacity(provider, options, fetchImpl) {
   const pool = freelanePool(provider);
   if (!pool) throw new Error("a Freelane pool needs pool, or a single label naming it");
-  if (!options.idToken) throw new Error("reading a Freelane pool's capacity needs the workflow permission id-token: write");
+  const body = await callFreelane(provider, options, fetchImpl, "GetCapacity", { pool }, `pool ${pool}`);
+  const free = body.freeSlots ?? 0;
+  if (typeof free !== "number") throw new Error(`Freelane at ${provider.freelane_url} sent a malformed capacity`);
+  return free;
+}
+var GOARCH = { amd64: "x64", arm64: "arm64" };
+async function freelaneWorkstations(provider, options, fetchImpl) {
+  const body = await callFreelane(provider, options, fetchImpl, "ListWorkstations", {}, "workstations");
+  const offers = Array.isArray(body.offers) ? body.offers : [];
+  return offers.flatMap((offer) => {
+    if (!isRecord2(offer) || typeof offer.pool !== "string" || !["linux", "macos", "windows"].includes(String(offer.os))) return [];
+    const arch2 = GOARCH[String(offer.arch)];
+    if (!arch2) return [];
+    const version = typeof offer.osVersion === "string" && offer.osVersion ? offer.osVersion : void 0;
+    return [{
+      pool: offer.pool,
+      os: offer.os,
+      arch: arch2,
+      ...version ? { os_version: version } : {},
+      free_slots: typeof offer.freeSlots === "number" ? offer.freeSlots : 0
+    }];
+  });
+}
+async function callFreelane(provider, options, fetchImpl, method, request, what) {
+  if (!options.idToken) throw new Error(`reading Freelane ${what} needs the workflow permission id-token: write`);
   const origin = new URL(provider.freelane_url ?? "").origin;
   const token = await options.idToken(origin);
-  const response = await fetchImpl(`${origin}/freelane.v1.CapacityService/GetCapacity`, {
+  const response = await fetchImpl(`${origin}/freelane.v1.CapacityService/${method}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
-    body: JSON.stringify({ pool })
+    body: JSON.stringify(request)
   });
   const body = await response.json().catch(() => void 0);
   if (!response.ok) {
     const message = isRecord2(body) && typeof body.message === "string" ? body.message : response.statusText;
-    throw new Error(`Freelane at ${origin} refused pool ${pool}: ${response.status} ${message}`);
+    throw new Error(`Freelane at ${origin} refused ${what}: ${response.status} ${message}`);
   }
-  const free = isRecord2(body) ? body.freeSlots ?? 0 : 0;
-  if (typeof free !== "number") throw new Error(`Freelane at ${origin} sent a malformed capacity`);
-  return free;
+  return isRecord2(body) ? body : {};
 }
 function withoutRunnerState(config) {
   return {
@@ -35614,17 +35666,31 @@ function withoutRunnerState(config) {
 function closed(provider) {
   return { ...provider, free_slots: 0, max_queue: 0 };
 }
-function routeContextFromEvent(event) {
+function routeContextFromEvent(event, run2) {
   const payload = isRecord2(event) ? event : {};
   const repository = isRecord2(payload.repository) ? payload.repository : {};
   const pullRequest = isRecord2(payload.pull_request) ? payload.pull_request : void 0;
   const head = pullRequest && isRecord2(pullRequest.head) && isRecord2(pullRequest.head.repo) ? pullRequest.head.repo : void 0;
   const fork = head ? head.fork === true || typeof head.full_name === "string" && head.full_name !== repository.full_name : false;
+  const author = pullRequest && isRecord2(pullRequest.user) && typeof pullRequest.user.login === "string" ? pullRequest.user.login : void 0;
   return {
     // Fail closed: anything but an explicit private: true counts as public.
     repositoryPrivate: repository.private === true,
-    forkPullRequest: fork
+    forkPullRequest: fork,
+    ...run2 && { workstationRefusal: workstationRefusal(run2, author) }
   };
+}
+function workstationRefusal(run2, pullRequestAuthor) {
+  const actor = run2.actor?.toLowerCase();
+  if (run2.eventName !== "push" && run2.eventName !== "pull_request") {
+    return `workstations take pushes and pull requests, not ${run2.eventName ?? "unknown"} runs`;
+  }
+  if (!actor) return "GitHub named no actor for this run";
+  if (run2.triggeringActor?.toLowerCase() !== actor) return `${run2.triggeringActor ?? "someone else"} re-ran ${run2.actor}'s run`;
+  if (run2.eventName === "pull_request" && pullRequestAuthor?.toLowerCase() !== actor) {
+    return `the pull request is ${pullRequestAuthor ?? "someone else"}'s`;
+  }
+  return void 0;
 }
 function hasLabels(have, want) {
   const lower = new Set(have.map((label) => label.toLowerCase()));
@@ -35831,6 +35897,7 @@ function resolveFreelane(config, jobId, context = {}) {
 }
 function selectedReason(config, candidate) {
   const id = candidate.option.provider;
+  if (config.providers[id]?.workstations) return `selected ${id}: your own computer is free`;
   if (isSelfHosted(config.providers[id])) return `selected self-hosted ${id} with a free runner`;
   return `selected ${id} within configured free quota`;
 }
@@ -35838,7 +35905,7 @@ function skippedSelfHosted(config, providerIds, job, context) {
   const notes = providerIds.flatMap((id) => {
     const provider = config.providers[id];
     if (!provider || provider.enabled === false || !isSelfHosted(provider)) return [];
-    const reason = selfHostedLabels(provider).length ? selfHostedSkipReason(provider, job, context) : "no labels configured";
+    const reason = selfHostedLabels(provider).length || provider.workstations ? selfHostedSkipReason(provider, job, context) : "no labels configured";
     return reason ? [`${id} skipped: ${reason}`] : [];
   });
   return notes.length ? ` (${notes.join("; ")})` : "";
@@ -35905,7 +35972,7 @@ function planFreelane(config, jobIds = Object.keys(config.jobs), context = {}) {
       remaining: remainingAfter(decision2.available, decision2.quotaBurn)
     };
     const provider = working.providers[decision2.provider];
-    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider);
+    if (isSelfHosted(provider)) consumeSelfHostedSlot(provider, decision2.runner);
     else consumeQuota(provider, decision2.quotaUnit, decision2.quotaBurn);
     return planned;
   });
@@ -36128,6 +36195,10 @@ var freelane_schema_default = {
           type: "string",
           pattern: "^[a-z0-9][a-z0-9-]{0,39}$"
         },
+        workstations: {
+          description: "Self-hosted: route to the workflow actor's own computers that the Freelane at freelane_url lists, each job to one that runs its platform. Needs no labels.",
+          type: "boolean"
+        },
         max_queue: {
           description: "Self-hosted: jobs allowed to wait for a busy runner before falling through.",
           type: "integer",
@@ -36161,8 +36232,15 @@ var freelane_schema_default = {
           },
           {
             required: ["runner"]
+          },
+          {
+            required: ["workstations"],
+            properties: { workstations: { const: true } }
           }
         ]
+      },
+      dependentRequired: {
+        workstations: ["kind", "freelane_url"]
       }
     },
     job: {
@@ -36380,6 +36458,11 @@ async function configWithLiveCapacity(config) {
     });
     for (const [id, provider] of Object.entries(next.providers)) {
       if (!isSelfHosted(provider)) continue;
+      if (provider.workstations) {
+        const offers = provider.workstation_offers ?? [];
+        info(`Workstations ${id}: ${offers.length ? offers.map((offer) => `${offer.pool} ${offer.free_slots} free`).join(", ") : "none online for this actor"}.`);
+        continue;
+      }
       const source = provider.freelane_url ? "Freelane" : runnersToken ? "live runners" : "max_concurrency";
       info(`Self-hosted ${id}: ${provider.free_slots} free slot(s) (${source}).`);
     }
@@ -36388,14 +36471,18 @@ async function configWithLiveCapacity(config) {
     warning(`Could not read self-hosted capacity; skipping self-hosted providers: ${error2 instanceof Error ? error2.message : String(error2)}`);
     return {
       ...config,
-      providers: Object.fromEntries(Object.entries(config.providers).map(([id, provider]) => [id, isSelfHosted(provider) ? { ...provider, free_slots: 0, max_queue: 0 } : provider]))
+      providers: Object.fromEntries(Object.entries(config.providers).map(([id, provider]) => [id, isSelfHosted(provider) ? { ...provider, free_slots: 0, max_queue: 0, workstation_offers: [] } : provider]))
     };
   }
 }
 function routeContext() {
   const path = process.env.GITHUB_EVENT_PATH;
   const event = path && (0, import_node_fs5.existsSync)(path) ? JSON.parse((0, import_node_fs5.readFileSync)(path, "utf8")) : void 0;
-  return routeContextFromEvent(event);
+  return routeContextFromEvent(event, {
+    eventName: process.env.GITHUB_EVENT_NAME,
+    actor: process.env.GITHUB_ACTOR,
+    triggeringActor: process.env.GITHUB_TRIGGERING_ACTOR
+  });
 }
 function parseBatchJobs(value) {
   const parsed = JSON.parse(value);

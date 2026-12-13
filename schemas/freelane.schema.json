@@ -182,6 +182,10 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
         },
+        "workstations": {
+          "description": "Self-hosted: route to the workflow actor's own computers that the Freelane at freelane_url lists, each job to one that runs its platform. Needs no labels.",
+          "type": "boolean"
+        },
         "max_queue": {
           "description": "Self-hosted: jobs allowed to wait for a busy runner before falling through.",
           "type": "integer",
@@ -215,8 +219,15 @@
           },
           {
             "required": ["runner"]
+          },
+          {
+            "required": ["workstations"],
+            "properties": { "workstations": { "const": true } }
           }
         ]
+      },
+      "dependentRequired": {
+        "workstations": ["kind", "freelane_url"]
       }
     },
     "job": {

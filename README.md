@@ -132,7 +132,7 @@ npx freelane-ci@latest providers doctor --config examples/freelane.yml
 - `ubicloud`
 - `warpbuild`
 - `namespace`
-- `kind: self_hosted`: your own runners first while one is free, with capacity checks and public-repo guards ([docs](docs/providers.md#self-hosted)). Run your own fixed pool, or Freelane's control plane and agents to start one container per job on amd64 and arm64 machines ([docs](docs/self-hosted-runners.md)), with a live [dashboard](docs/dashboard.md) and `actions/cache` served next to the runners ([docs](docs/cache.md)).
+- `kind: self_hosted`: your own runners first while one is free, with capacity checks and public-repo guards ([docs](docs/providers.md#self-hosted)). Run your own fixed pool, or Freelane's control plane and agents to start one container per job on amd64 and arm64 machines ([docs](docs/self-hosted-runners.md)), with a live [dashboard](docs/dashboard.md) and `actions/cache` served next to the runners ([docs](docs/cache.md)). Or connect your own Mac, Windows or Linux computer to run your own jobs after GitHub's free minutes run out ([docs](docs/workstations.md)).
 
 External CI systems such as CircleCI, GitLab CI, Azure Pipelines, and Travis CI
 are later adapters because they require remote pipeline orchestration.
@@ -145,6 +145,7 @@ are later adapters because they require remote pipeline orchestration.
 - [Configuration](docs/configuration.md)
 - [Providers](docs/providers.md)
 - [Self-hosted runners](docs/self-hosted-runners.md)
+- [Workstations](docs/workstations.md)
 - [Dashboard](docs/dashboard.md)
 - [Security model](docs/security-model.md)
 - [Roadmap](docs/roadmap.md)
