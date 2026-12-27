@@ -7,12 +7,14 @@ type ProviderFactory = (provider: ProviderConfig, job: JobConfig) => RunnerOptio
 
 const VCPU_SIZES = [2, 4, 8, 16, 32];
 const MAC_VCPU_SIZES = [6, 12];
+const ZIPLINE_VCPU_SIZES = [2, 4, 8, 16, 24, 28, 32, 48, 64];
 
 export const providerFactories: Record<string, ProviderFactory> = {
   github: githubRunner,
   blacksmith: blacksmithRunner,
   ubicloud: ubicloudRunner,
   warpbuild: warpbuildRunner,
+  zipline: ziplineRunner,
   namespace: namespaceRunner
 };
 
@@ -65,6 +67,10 @@ const IMAGES: Record<string, Images> = {
     "linux-arm64": { latest: "ubuntu-latest-arm64", versions: { "24.04": "ubuntu-2404-arm64", "26.04": "ubuntu-2604-arm64" } },
     "windows-x64": { latest: "windows-latest-x64", versions: { "2022": "windows-2022-x64", "2025": "windows-2025-x64" } },
     "macos-arm64": { latest: "macos-latest-arm64", versions: { "15": "macos-15-arm64", "26": "macos-26-arm64" } }
+  },
+  // Like Ubicloud, Zipline puts the vCPU count first. It has no Ubuntu 22.04 image.
+  zipline: {
+    "linux-x64": { latest: "", versions: { "24.04": "-ubuntu-2404", "26.04": "-ubuntu-2604" } }
   },
   namespace: {
     "linux-x64": { latest: "ubuntu-24.04-amd64", versions: { "22.04": "ubuntu-22.04-amd64", "24.04": "ubuntu-24.04-amd64", "26.04": "ubuntu-26.04-amd64" } },
@@ -119,6 +125,13 @@ function warpbuildRunner(provider: ProviderConfig, job: JobConfig): RunnerOption
   return option("warpbuild", `warp-${image}-${vcpu}x`, vcpu, priceFor("warpbuild", job, vcpu), job, quotaUnitForProvider(provider));
 }
 
+function ziplineRunner(provider: ProviderConfig, job: JobConfig): RunnerOption | undefined {
+  const image = imageFor("zipline", job);
+  if (image === undefined) return undefined;
+  const vcpu = nearestVcpu(job.min_vcpu, ZIPLINE_VCPU_SIZES);
+  return option("zipline", `zipline-${vcpu}vcpu${image}`, vcpu, priceFor("zipline", job, vcpu), job, quotaUnitForProvider(provider, "unit_minutes"));
+}
+
 function namespaceRunner(provider: ProviderConfig, job: JobConfig): RunnerOption | undefined {
   if (provider.profile) {
     return option("namespace", `namespace-profile-${provider.profile}`, job.min_vcpu ?? 4, undefined, job, quotaUnitForProvider(provider));
@@ -145,6 +158,7 @@ function option(
 }
 
 function unitBurn(provider: string, os: RunnerOs, arch: string, vcpu: number, minutes: number): number {
+  if (provider === "zipline") return vcpu * minutes;
   if (provider === "namespace") return vcpu * minutes * platformMultiplier(os);
   if (provider === "blacksmith") return Math.max(1, vcpu / 2) * minutes * blacksmithMultiplier(os, arch);
   if (provider === "github") return Math.max(1, vcpu / 2) * minutes * platformMultiplier(os);
@@ -179,6 +193,9 @@ function basePriceFor(provider: string, os: RunnerOs, arch: string): number | un
   }
   if (provider === "ubicloud") {
     return 0.00125;
+  }
+  if (provider === "zipline") {
+    return 0.002;
   }
   if (provider === "warpbuild") {
     if (os === "linux" && arch === "arm64") return 0.003;

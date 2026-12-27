@@ -67,6 +67,8 @@ describe("inferProvider", () => {
     [["blacksmith-2vcpu-ubuntu-2404"], "blacksmith"],
     [["ubicloud-standard-2"], "ubicloud"],
     [["warp-ubuntu-latest-x64-2x"], "warpbuild"],
+    [["zipline"], "zipline"],
+    [["zipline-8vcpu-ubuntu-2604"], "zipline"],
     [["nscloud-ubuntu-24.04-amd64-4x8"], "namespace"],
     [["ubuntu-latest"], "github"],
     [["xcode-27"], "github"]
