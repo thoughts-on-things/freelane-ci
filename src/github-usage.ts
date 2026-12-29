@@ -174,6 +174,7 @@ export function inferProvider(labels: string[], runnerName = "", runnerGroupName
   if (haystack.includes("blacksmith")) return "blacksmith";
   if (haystack.includes("ubicloud")) return "ubicloud";
   if (haystack.includes("warpbuild") || /\bwarp-/.test(haystack)) return "warpbuild";
+  if (haystack.includes("zipline")) return "zipline";
   if (haystack.includes("namespace") || haystack.includes("nscloud")) return "namespace";
   if (labels.some((label) => isGitHubHostedLabel(label))) return "github";
   return "unknown";

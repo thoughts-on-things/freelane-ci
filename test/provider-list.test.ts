@@ -8,6 +8,7 @@ describe("listProviders", () => {
       "blacksmith",
       "ubicloud",
       "warpbuild",
+      "zipline",
       "namespace"
     ]);
   });

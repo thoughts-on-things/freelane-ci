@@ -36,6 +36,13 @@ const providers: ProviderSummary[] = [
     notes: "linux, windows, macos"
   },
   {
+    id: "zipline",
+    name: "Zipline",
+    adapter: "GitHub-compatible runner labels",
+    quota: "unit minutes or usd",
+    notes: "linux x64"
+  },
+  {
     id: "namespace",
     name: "Namespace",
     adapter: "GitHub-compatible runner labels",
