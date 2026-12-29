@@ -61,6 +61,37 @@ host.
 The agent controls its host through the Docker socket, and runners run
 untrusted code next to it, so run agents only on machines meant for CI.
 
+### Workstations
+
+A [workstation](workstations.md) is a person's own computer, so it runs only
+its owner's own work, and no one else's job or secrets ever reach it:
+
+- It connects through a device login: the owner types the code their
+  terminal shows into the dashboard, signed in, and approves it. The verify
+  link carries no code, so a link alone can't make anyone approve a stranger's
+  computer. Host names are plain names, never free text.
+- The control plane reads every job's workflow run from GitHub before
+  accepting it for a workstation pool, and accepts only a `push` by the owner
+  or a `pull_request` the owner wrote, to a private repository, started by
+  the owner and re-run by no one else, with no code from a fork. Anything
+  else, including errors reading the run, is never accepted, so GitHub never
+  assigns it to the owner's runners.
+- The agent starts only runners for its own owner, and a job-started hook in
+  every guest fails the job unless the event is `push` or `pull_request` and
+  `GITHUB_ACTOR` and `GITHUB_TRIGGERING_ACTOR` both equal the owner. Workflow
+  `env:` can't override these variables.
+- The router offers workstations only for the actor's own pushes and pull
+  requests.
+- Jobs run in a container (Linux) or a VM cloned per job (macOS on Tart,
+  Windows on Hyper-V) with no access to the owner's files, and the guest is
+  deleted after the job.
+- On Windows the agent is a service installed under Program Files, with its
+  settings and credential readable only by SYSTEM and administrators.
+
+A workstation sees the secrets of its owner's jobs, which its owner can read
+anyway. Code the owner pushes, including merged branches and dependencies,
+runs there as theirs.
+
 ### Dashboard and API
 
 Every dashboard screen and API call needs a [signed-in user](dashboard.md#sign-in):
@@ -104,6 +135,7 @@ stalls.
 | An admin | Enroll machines that receive the org's jobs and secrets | Admin team or list you choose, audit log, membership rechecked |
 | A removed org member | Keep a session | Signed out within 15 minutes, or at once with sign-out-everyone |
 | A job on a runner | Run any code next to the agent | Single-use JIT config, no credentials or socket in the container, no `NET_RAW`, cache scoped to its job |
+| A member's workstation | Run that member's own jobs | Typed device code approved by the owner, each run checked on GitHub before it is accepted, an owner check in the agent and in every guest, a fresh guest per job |
 | A stolen agent credential | Take that agent's runners and the jobs routed to them | Revoke the agent; credentials are stored only as hashes |
 
 Out of scope: a compromised control plane host or database (it holds the App

@@ -66,6 +66,11 @@ type AgentSetup struct {
 	URL string
 	// Image is the agent image matching this control plane.
 	Image string
+	// Downloads is the directory of agent binaries the control plane serves
+	// to workstations. Downloads are off when it doesn't exist.
+	Downloads string
+	// Installable is set once the control plane found binaries to serve.
+	Installable bool
 }
 
 // Services holds every console handler.
@@ -75,8 +80,10 @@ type Services struct {
 	oidc   *github.OIDC
 	auth   *auth.Auth
 	setup  AgentSetup
-	now    func() time.Time
-	logger *slog.Logger
+	// workstations is nil while workstations are off.
+	workstations *store.Workstations
+	now          func() time.Time
+	logger       *slog.Logger
 }
 
 var (
@@ -87,8 +94,8 @@ var (
 	_ freelanev1connect.AuditServiceHandler    = (*Services)(nil)
 )
 
-func New(s *store.Store, gh dispatch.GitHub, oidc *github.OIDC, a *auth.Auth, setup AgentSetup, now func() time.Time, logger *slog.Logger) *Services {
-	return &Services{store: s, github: gh, oidc: oidc, auth: a, setup: setup, now: now, logger: logger}
+func New(s *store.Store, gh dispatch.GitHub, oidc *github.OIDC, a *auth.Auth, setup AgentSetup, ws *store.Workstations, now func() time.Time, logger *slog.Logger) *Services {
+	return &Services{store: s, github: gh, oidc: oidc, auth: a, setup: setup, workstations: ws, now: now, logger: logger}
 }
 
 func (s *Services) internal(doing string, err error) error {
@@ -195,7 +202,9 @@ func (s *Services) GetJob(ctx context.Context, req *connect.Request[freelanev1.G
 }
 
 func (s *Services) GetSession(ctx context.Context, _ *connect.Request[freelanev1.GetSessionRequest]) (*connect.Response[freelanev1.GetSessionResponse], error) {
-	return connect.NewResponse(&freelanev1.GetSessionResponse{Login: auth.Login(ctx), SignOutPath: s.auth.SignOutPath(), Admin: auth.IsAdmin(ctx)}), nil
+	return connect.NewResponse(&freelanev1.GetSessionResponse{
+		Login: auth.Login(ctx), SignOutPath: s.auth.SignOutPath(), Admin: auth.IsAdmin(ctx), AddWorkstations: s.mayAddWorkstations(ctx),
+	}), nil
 }
 
 func (s *Services) SignOutEveryone(ctx context.Context, _ *connect.Request[freelanev1.SignOutEveryoneRequest]) (*connect.Response[freelanev1.SignOutEveryoneResponse], error) {
@@ -262,7 +271,7 @@ func (s *Services) CreateEnrollmentToken(ctx context.Context, req *connect.Reque
 }
 
 func (s *Services) RevokeAgent(ctx context.Context, req *connect.Request[freelanev1.RevokeAgentRequest]) (*connect.Response[freelanev1.RevokeAgentResponse], error) {
-	if err := requireAdmin(ctx); err != nil {
+	if _, err := s.adminOrOwner(ctx, req.Msg.Id); err != nil {
 		return nil, err
 	}
 	name, runners, err := s.store.DeleteAgent(ctx, req.Msg.Id, s.now())

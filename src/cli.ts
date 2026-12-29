@@ -34,6 +34,7 @@ interface Args {
   jobMap: Record<string, string>;
   workflow?: string;
   workflows: string[];
+  workstations?: string;
   providers: string[];
 }
 
@@ -48,7 +49,8 @@ async function main(): Promise<void> {
       githubPlan: args.githubPlan,
       providers: args.providers,
       uses: args.uses,
-      workflows: args.workflows
+      workflows: args.workflows,
+      workstations: args.workstations
     });
     process.stdout.write(`created ${result.config}; configured ${result.jobs} jobs\n`);
     for (const workflow of result.workflows) {
@@ -63,6 +65,9 @@ async function main(): Promise<void> {
     }
     if (selectedProviders.includes("blacksmith")) {
       process.stdout.write("next: authorize the GitHub organization at https://app.blacksmith.sh\n");
+    }
+    if (args.workstations) {
+      process.stdout.write(`next: on each computer, open ${args.workstations.replace(/\/$/, "")}/machines, press Add machine, This computer, and run its command\n`);
     }
     return;
   }
@@ -192,6 +197,7 @@ function parseArgs(argv: string[]): Args {
     else if (value === "--usage-state") args.usageState = argv[++i];
     else if (value === "--no-usage-state") args.noUsageState = true;
     else if (value === "--uses") args.uses = argv[++i];
+    else if (value === "--workstations") args.workstations = argv[++i];
     else if (value === "--workflow") {
       args.workflow = argv[++i];
       args.workflows.push(args.workflow);
@@ -249,7 +255,7 @@ function usage(code: number): never {
   process.stdout.write([
     "Usage:",
     "  freelane init [--output .freelane.yml] [--force]",
-    "  freelane setup github-actions --workflow .github/workflows/ci.yml [--workflow ...] [--provider github] [--provider blacksmith] [--github-plan team|public] [--github-minutes 3000] [--force]",
+    "  freelane setup github-actions --workflow .github/workflows/ci.yml [--workflow ...] [--provider github] [--provider blacksmith] [--github-plan team|public] [--github-minutes 3000] [--workstations https://ci.example.com] [--force]",
     "  freelane init github-actions [--config .freelane.yml] [--output .github/workflows/freelane-ci.yml] [--uses thoughts-on-things/freelane-ci@v0] [--force]",
     "  freelane migrate github-actions --workflow .github/workflows/ci.yml [--config .freelane.yml] [--job-map workflow-job=freelane-job] [--dry-run] [--force]",
     "  freelane config validate [--config .freelane.yml] [--format text|json]",

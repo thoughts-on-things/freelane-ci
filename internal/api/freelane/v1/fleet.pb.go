@@ -328,7 +328,13 @@ type Pool struct {
 	// Jobs GitHub assigned to the pool that no runner has picked up yet.
 	Waiting int32 `protobuf:"varint,10,opt,name=waiting,proto3" json:"waiting,omitempty"`
 	// Whether a control plane replica is listening for its jobs.
-	Listening     bool `protobuf:"varint,11,opt,name=listening,proto3" json:"listening,omitempty"`
+	Listening bool `protobuf:"varint,11,opt,name=listening,proto3" json:"listening,omitempty"`
+	// The GitHub login whose workstations run the pool; empty for pools from
+	// the pools file.
+	Owner string `protobuf:"bytes,12,opt,name=owner,proto3" json:"owner,omitempty"`
+	// linux, macos or windows, and the guest's OS version on workstations.
+	Os            string `protobuf:"bytes,13,opt,name=os,proto3" json:"os,omitempty"`
+	OsVersion     string `protobuf:"bytes,14,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -440,18 +446,50 @@ func (x *Pool) GetListening() bool {
 	return false
 }
 
+func (x *Pool) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *Pool) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *Pool) GetOsVersion() string {
+	if x != nil {
+		return x.OsVersion
+	}
+	return ""
+}
+
 type Agent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Arch          string                 `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
-	Slots         int32                  `protobuf:"varint,4,opt,name=slots,proto3" json:"slots,omitempty"`
-	Pools         []string               `protobuf:"bytes,5,rep,name=pools,proto3" json:"pools,omitempty"`
-	Version       string                 `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
-	Cache         bool                   `protobuf:"varint,7,opt,name=cache,proto3" json:"cache,omitempty"`
-	Online        bool                   `protobuf:"varint,8,opt,name=online,proto3" json:"online,omitempty"`
-	LastSeenAt    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_seen_at,json=lastSeenAt,proto3" json:"last_seen_at,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name       string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Arch       string                 `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
+	Slots      int32                  `protobuf:"varint,4,opt,name=slots,proto3" json:"slots,omitempty"`
+	Pools      []string               `protobuf:"bytes,5,rep,name=pools,proto3" json:"pools,omitempty"`
+	Version    string                 `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
+	Cache      bool                   `protobuf:"varint,7,opt,name=cache,proto3" json:"cache,omitempty"`
+	Online     bool                   `protobuf:"varint,8,opt,name=online,proto3" json:"online,omitempty"`
+	LastSeenAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_seen_at,json=lastSeenAt,proto3" json:"last_seen_at,omitempty"`
+	CreatedAt  *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// A workstation's owner; empty for servers.
+	Owner string `protobuf:"bytes,11,opt,name=owner,proto3" json:"owner,omitempty"`
+	// How many runners each of its pools may have at once on it. Only
+	// workstations cap a pool below slots.
+	PoolSlots map[string]int32 `protobuf:"bytes,12,rep,name=pool_slots,json=poolSlots,proto3" json:"pool_slots,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// Why a workstation takes no new jobs, as it reported.
+	Away Away `protobuf:"varint,13,opt,name=away,proto3,enum=freelane.v1.Away" json:"away,omitempty"`
+	// Set while its owner has paused it.
+	PausedUntil *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=paused_until,json=pausedUntil,proto3" json:"paused_until,omitempty"`
+	// Whether it takes new jobs now: online, not away and not paused.
+	Available     bool `protobuf:"varint,15,opt,name=available,proto3" json:"available,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -554,6 +592,41 @@ func (x *Agent) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *Agent) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *Agent) GetPoolSlots() map[string]int32 {
+	if x != nil {
+		return x.PoolSlots
+	}
+	return nil
+}
+
+func (x *Agent) GetAway() Away {
+	if x != nil {
+		return x.Away
+	}
+	return Away_AWAY_UNSPECIFIED
+}
+
+func (x *Agent) GetPausedUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PausedUntil
+	}
+	return nil
+}
+
+func (x *Agent) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
 }
 
 type Runner struct {
@@ -1112,7 +1185,7 @@ var File_freelane_v1_fleet_proto protoreflect.FileDescriptor
 
 const file_freelane_v1_fleet_proto_rawDesc = "" +
 	"\n" +
-	"\x17freelane/v1/fleet.proto\x12\vfreelane.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0e\n" +
+	"\x17freelane/v1/fleet.proto\x12\vfreelane.v1\x1a\x17freelane/v1/agent.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0e\n" +
 	"\fWatchRequest\"9\n" +
 	"\rWatchResponse\x12(\n" +
 	"\x05fleet\x18\x01 \x01(\v2\x12.freelane.v1.FleetR\x05fleet\"\x91\x02\n" +
@@ -1122,7 +1195,7 @@ const file_freelane_v1_fleet_proto_rawDesc = "" +
 	"\arunners\x18\x03 \x03(\v2\x13.freelane.v1.RunnerR\arunners\x12$\n" +
 	"\x04jobs\x18\x04 \x03(\v2\x10.freelane.v1.JobR\x04jobs\x120\n" +
 	"\bproblems\x18\x05 \x03(\v2\x14.freelane.v1.ProblemR\bproblems\x12,\n" +
-	"\x03now\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x03now\"\xb6\x02\n" +
+	"\x03now\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x03now\"\xfb\x02\n" +
 	"\x04Pool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12 \n" +
@@ -1138,7 +1211,11 @@ const file_freelane_v1_fleet_proto_rawDesc = "" +
 	"maxRunners\x12\x18\n" +
 	"\awaiting\x18\n" +
 	" \x01(\x05R\awaiting\x12\x1c\n" +
-	"\tlistening\x18\v \x01(\bR\tlistening\"\xac\x02\n" +
+	"\tlistening\x18\v \x01(\bR\tlistening\x12\x14\n" +
+	"\x05owner\x18\f \x01(\tR\x05owner\x12\x0e\n" +
+	"\x02os\x18\r \x01(\tR\x02os\x12\x1d\n" +
+	"\n" +
+	"os_version\x18\x0e \x01(\tR\tosVersion\"\xc6\x04\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1152,7 +1229,16 @@ const file_freelane_v1_fleet_proto_rawDesc = "" +
 	"lastSeenAt\x129\n" +
 	"\n" +
 	"created_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xc0\x02\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x14\n" +
+	"\x05owner\x18\v \x01(\tR\x05owner\x12@\n" +
+	"\n" +
+	"pool_slots\x18\f \x03(\v2!.freelane.v1.Agent.PoolSlotsEntryR\tpoolSlots\x12%\n" +
+	"\x04away\x18\r \x01(\x0e2\x11.freelane.v1.AwayR\x04away\x12=\n" +
+	"\fpaused_until\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\vpausedUntil\x12\x1c\n" +
+	"\tavailable\x18\x0f \x01(\bR\tavailable\x1a<\n" +
+	"\x0ePoolSlotsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"\xc0\x02\n" +
 	"\x06Runner\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04pool\x18\x02 \x01(\tR\x04pool\x12\x19\n" +
@@ -1239,7 +1325,7 @@ func file_freelane_v1_fleet_proto_rawDescGZIP() []byte {
 }
 
 var file_freelane_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_freelane_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_freelane_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_freelane_v1_fleet_proto_goTypes = []any{
 	(Runner_State)(0),             // 0: freelane.v1.Runner.State
 	(Problem_Kind)(0),             // 1: freelane.v1.Problem.Kind
@@ -1255,7 +1341,9 @@ var file_freelane_v1_fleet_proto_goTypes = []any{
 	(*ListJobsResponse)(nil),      // 11: freelane.v1.ListJobsResponse
 	(*GetJobRequest)(nil),         // 12: freelane.v1.GetJobRequest
 	(*GetJobResponse)(nil),        // 13: freelane.v1.GetJobResponse
-	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
+	nil,                           // 14: freelane.v1.Agent.PoolSlotsEntry
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
+	(Away)(0),                     // 16: freelane.v1.Away
 }
 var file_freelane_v1_fleet_proto_depIdxs = []int32{
 	4,  // 0: freelane.v1.WatchResponse.fleet:type_name -> freelane.v1.Fleet
@@ -1264,31 +1352,34 @@ var file_freelane_v1_fleet_proto_depIdxs = []int32{
 	7,  // 3: freelane.v1.Fleet.runners:type_name -> freelane.v1.Runner
 	8,  // 4: freelane.v1.Fleet.jobs:type_name -> freelane.v1.Job
 	9,  // 5: freelane.v1.Fleet.problems:type_name -> freelane.v1.Problem
-	14, // 6: freelane.v1.Fleet.now:type_name -> google.protobuf.Timestamp
-	14, // 7: freelane.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
-	14, // 8: freelane.v1.Agent.created_at:type_name -> google.protobuf.Timestamp
-	0,  // 9: freelane.v1.Runner.state:type_name -> freelane.v1.Runner.State
-	14, // 10: freelane.v1.Runner.since:type_name -> google.protobuf.Timestamp
-	14, // 11: freelane.v1.Job.queued_at:type_name -> google.protobuf.Timestamp
-	14, // 12: freelane.v1.Job.assigned_at:type_name -> google.protobuf.Timestamp
-	14, // 13: freelane.v1.Job.started_at:type_name -> google.protobuf.Timestamp
-	14, // 14: freelane.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
-	1,  // 15: freelane.v1.Problem.kind:type_name -> freelane.v1.Problem.Kind
-	14, // 16: freelane.v1.Problem.since:type_name -> google.protobuf.Timestamp
-	14, // 17: freelane.v1.ListJobsRequest.active_since:type_name -> google.protobuf.Timestamp
-	8,  // 18: freelane.v1.ListJobsResponse.jobs:type_name -> freelane.v1.Job
-	8,  // 19: freelane.v1.GetJobResponse.job:type_name -> freelane.v1.Job
-	2,  // 20: freelane.v1.FleetService.Watch:input_type -> freelane.v1.WatchRequest
-	10, // 21: freelane.v1.FleetService.ListJobs:input_type -> freelane.v1.ListJobsRequest
-	12, // 22: freelane.v1.FleetService.GetJob:input_type -> freelane.v1.GetJobRequest
-	3,  // 23: freelane.v1.FleetService.Watch:output_type -> freelane.v1.WatchResponse
-	11, // 24: freelane.v1.FleetService.ListJobs:output_type -> freelane.v1.ListJobsResponse
-	13, // 25: freelane.v1.FleetService.GetJob:output_type -> freelane.v1.GetJobResponse
-	23, // [23:26] is the sub-list for method output_type
-	20, // [20:23] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	15, // 6: freelane.v1.Fleet.now:type_name -> google.protobuf.Timestamp
+	15, // 7: freelane.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
+	15, // 8: freelane.v1.Agent.created_at:type_name -> google.protobuf.Timestamp
+	14, // 9: freelane.v1.Agent.pool_slots:type_name -> freelane.v1.Agent.PoolSlotsEntry
+	16, // 10: freelane.v1.Agent.away:type_name -> freelane.v1.Away
+	15, // 11: freelane.v1.Agent.paused_until:type_name -> google.protobuf.Timestamp
+	0,  // 12: freelane.v1.Runner.state:type_name -> freelane.v1.Runner.State
+	15, // 13: freelane.v1.Runner.since:type_name -> google.protobuf.Timestamp
+	15, // 14: freelane.v1.Job.queued_at:type_name -> google.protobuf.Timestamp
+	15, // 15: freelane.v1.Job.assigned_at:type_name -> google.protobuf.Timestamp
+	15, // 16: freelane.v1.Job.started_at:type_name -> google.protobuf.Timestamp
+	15, // 17: freelane.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
+	1,  // 18: freelane.v1.Problem.kind:type_name -> freelane.v1.Problem.Kind
+	15, // 19: freelane.v1.Problem.since:type_name -> google.protobuf.Timestamp
+	15, // 20: freelane.v1.ListJobsRequest.active_since:type_name -> google.protobuf.Timestamp
+	8,  // 21: freelane.v1.ListJobsResponse.jobs:type_name -> freelane.v1.Job
+	8,  // 22: freelane.v1.GetJobResponse.job:type_name -> freelane.v1.Job
+	2,  // 23: freelane.v1.FleetService.Watch:input_type -> freelane.v1.WatchRequest
+	10, // 24: freelane.v1.FleetService.ListJobs:input_type -> freelane.v1.ListJobsRequest
+	12, // 25: freelane.v1.FleetService.GetJob:input_type -> freelane.v1.GetJobRequest
+	3,  // 26: freelane.v1.FleetService.Watch:output_type -> freelane.v1.WatchResponse
+	11, // 27: freelane.v1.FleetService.ListJobs:output_type -> freelane.v1.ListJobsResponse
+	13, // 28: freelane.v1.FleetService.GetJob:output_type -> freelane.v1.GetJobResponse
+	26, // [26:29] is the sub-list for method output_type
+	23, // [23:26] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_freelane_v1_fleet_proto_init() }
@@ -1296,13 +1387,14 @@ func file_freelane_v1_fleet_proto_init() {
 	if File_freelane_v1_fleet_proto != nil {
 		return
 	}
+	file_freelane_v1_agent_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_freelane_v1_fleet_proto_rawDesc), len(file_freelane_v1_fleet_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

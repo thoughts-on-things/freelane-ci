@@ -4,12 +4,14 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,7 +19,7 @@ import (
 
 	freelanev1 "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1"
 	"github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1/freelanev1connect"
-	"github.com/thoughts-on-things/freelane-ci/internal/docker"
+	"github.com/thoughts-on-things/freelane-ci/internal/engine"
 	"github.com/thoughts-on-things/freelane-ci/internal/protocol"
 )
 
@@ -30,9 +32,9 @@ const (
 
 // Engine runs runner containers.
 type Engine interface {
-	Start(context.Context, docker.Runner) error
+	Start(context.Context, engine.Runner) error
 	Remove(ctx context.Context, name string) error
-	List(context.Context) ([]docker.Container, error)
+	List(context.Context) ([]engine.Container, error)
 }
 
 // Config sets up an Agent.
@@ -43,7 +45,16 @@ type Config struct {
 	Offer *freelanev1.ConnectRequest
 	// Observe, when set, sees the containers after every listing. The cache
 	// uses it to tell runners apart by address.
-	Observe func([]docker.Container)
+	Observe func([]engine.Container)
+	// Away, when set, says before every report whether the machine should
+	// take no new jobs, such as a laptop on battery.
+	Away func(context.Context) freelanev1.Away
+	// Busy, when set, hears after every report whether any runner exists, so
+	// a workstation stays awake while it has jobs.
+	Busy func(bool)
+	// Owner, set on a workstation, is the only login whose runners it starts:
+	// it refuses any other, whatever the control plane sends.
+	Owner string
 	// MaxBackoff caps the wait between reconnects. Defaults to 30s.
 	MaxBackoff time.Duration
 	Logger     *slog.Logger
@@ -161,9 +172,15 @@ func (a *Agent) start(ctx context.Context, s *freelanev1.StartRunner) {
 	a.mu.Lock()
 	a.starting[s.Name] = true
 	a.mu.Unlock()
-	err := a.cfg.Engine.Start(ctx, docker.Runner{
-		Name: s.Name, Pool: s.Pool, Image: s.Image, JITConfig: s.JitConfig, NanoCPUs: s.NanoCpus, Memory: s.MemoryBytes,
-	})
+	var err error
+	if a.cfg.Owner != "" && !strings.EqualFold(s.Owner, a.cfg.Owner) {
+		err = fmt.Errorf("this is %s's workstation, so it won't run %q's runner", a.cfg.Owner, s.Owner)
+	} else {
+		err = a.cfg.Engine.Start(ctx, engine.Runner{
+			Name: s.Name, Pool: s.Pool, Image: s.Image, JITConfig: s.JitConfig, NanoCPUs: s.NanoCpus, Memory: s.MemoryBytes,
+			OS: s.Os, Owner: cmp.Or(a.cfg.Owner, s.Owner),
+		})
+	}
 	a.mu.Lock()
 	delete(a.starting, s.Name)
 	if err != nil {
@@ -225,12 +242,19 @@ func (a *Agent) report(ctx context.Context) error {
 	for i, c := range containers {
 		names[i] = c.Name
 	}
+	if a.cfg.Busy != nil {
+		a.cfg.Busy(len(names)+len(starting) > 0)
+	}
+	away := freelanev1.Away_AWAY_UNSPECIFIED
+	if a.cfg.Away != nil {
+		away = a.cfg.Away(ctx)
+	}
 	a.mu.Lock()
 	failed := a.failed
 	a.failed = nil
 	a.mu.Unlock()
 
-	resp, err := a.cfg.Client.Report(ctx, connect.NewRequest(&freelanev1.ReportRequest{Runners: names, Starting: starting, Failed: failed}))
+	resp, err := a.cfg.Client.Report(ctx, connect.NewRequest(&freelanev1.ReportRequest{Runners: names, Starting: starting, Failed: failed, Away: away}))
 	if err != nil {
 		a.mu.Lock()
 		a.failed = append(failed, a.failed...)

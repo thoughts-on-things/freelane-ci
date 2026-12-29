@@ -15,7 +15,7 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.ServerURL != "https://freelane.example.com" || !slices.Equal(cfg.Pools, []string{"linux", "linux-large"}) ||
-		cfg.Slots != 1 || cfg.StateDir != "/var/lib/freelane" || cfg.DockerSocket != "/var/run/docker.sock" || cfg.CacheURL != "" {
+		cfg.Slots != 1 || cfg.StateDir != "/var/lib/freelane" || cfg.DockerHost != "unix:///var/run/docker.sock" || cfg.CacheURL != "" {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }

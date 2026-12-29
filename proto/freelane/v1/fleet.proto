@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package freelane.v1;
 
+import "freelane/v1/agent.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1";
@@ -50,6 +51,12 @@ message Pool {
   int32 waiting = 10;
   // Whether a control plane replica is listening for its jobs.
   bool listening = 11;
+  // The GitHub login whose workstations run the pool; empty for pools from
+  // the pools file.
+  string owner = 12;
+  // linux, macos or windows, and the guest's OS version on workstations.
+  string os = 13;
+  string os_version = 14;
 }
 
 message Agent {
@@ -63,6 +70,17 @@ message Agent {
   bool online = 8;
   google.protobuf.Timestamp last_seen_at = 9;
   google.protobuf.Timestamp created_at = 10;
+  // A workstation's owner; empty for servers.
+  string owner = 11;
+  // How many runners each of its pools may have at once on it. Only
+  // workstations cap a pool below slots.
+  map<string, int32> pool_slots = 12;
+  // Why a workstation takes no new jobs, as it reported.
+  Away away = 13;
+  // Set while its owner has paused it.
+  google.protobuf.Timestamp paused_until = 14;
+  // Whether it takes new jobs now: online, not away and not paused.
+  bool available = 15;
 }
 
 message Runner {

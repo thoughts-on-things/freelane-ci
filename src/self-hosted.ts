@@ -1,5 +1,5 @@
 import { archFor } from "./platform";
-import type { FreelaneConfig, JobConfig, ProviderConfig, RouteContext, RunnerOption } from "./types";
+import type { FreelaneConfig, JobConfig, ProviderConfig, RouteContext, RunnerArch, RunnerOption, WorkstationOffer } from "./types";
 
 type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{
   ok: boolean;
@@ -28,6 +28,7 @@ export function selfHostedSkipReason(
   if (context.repositoryPrivate === false && !provider.allow_public) return "public repository";
   if (context.forkPullRequest) return "pull request from a fork";
   if (job.needs_docker) return "job needs Docker";
+  if (provider.workstations) return context.workstationRefusal ?? workstationSkipReason(provider, job);
   if (provider.os && provider.os !== job.os) return `pool serves ${provider.os}`;
   const poolArch = archFor(provider.os, provider.arch);
   if (poolArch !== archFor(job.os, job.arch)) return `pool serves ${poolArch}`;
@@ -43,14 +44,36 @@ export function selfHostedSlots(provider: ProviderConfig): number {
   return free + (provider.max_queue ?? 0);
 }
 
+/** The free workstation offer that runs the job, if any. */
+function workstationFor(provider: ProviderConfig, job: JobConfig): WorkstationOffer | undefined {
+  return platformOffers(provider, job).find((offer) => offer.free_slots + (provider.max_queue ?? 0) > 0);
+}
+
+function platformOffers(provider: ProviderConfig, job: JobConfig): WorkstationOffer[] {
+  const arch = archFor(job.os, job.arch);
+  return (provider.workstation_offers ?? []).filter((offer) =>
+    offer.os === job.os && offer.arch === arch && (job.os_version === undefined || offer.os_version === job.os_version)
+  );
+}
+
+function workstationSkipReason(provider: ProviderConfig, job: JobConfig): string | undefined {
+  if (!provider.workstation_offers?.length) return "none of your workstations is online and free to take jobs";
+  if (!platformOffers(provider, job).length) {
+    return `none of your workstations runs ${job.os}${job.os_version ? ` ${job.os_version}` : ""} on ${archFor(job.os, job.arch)}`;
+  }
+  return workstationFor(provider, job) ? undefined : "your workstations are busy";
+}
+
 export function selfHostedRunner(
   providerId: string,
   provider: ProviderConfig,
   job: JobConfig,
   context?: RouteContext
 ): RunnerOption | undefined {
-  const labels = selfHostedLabels(provider);
-  if (!labels.length || selfHostedSkipReason(provider, job, context)) return undefined;
+  if (selfHostedSkipReason(provider, job, context)) return undefined;
+  // No skip reason means a free workstation offer exists.
+  const labels = provider.workstations ? [workstationFor(provider, job)!.pool] : selfHostedLabels(provider);
+  if (!labels.length) return undefined;
   return {
     provider: providerId,
     runner: labels,
@@ -60,8 +83,13 @@ export function selfHostedRunner(
   };
 }
 
-/** Take one slot after a job is planned onto the pool. */
-export function consumeSelfHostedSlot(provider: ProviderConfig): void {
+/** Take one slot after a job is planned onto the pool, or onto the workstation pool it was given. */
+export function consumeSelfHostedSlot(provider: ProviderConfig, runner: string | string[]): void {
+  if (provider.workstations) {
+    const pool = Array.isArray(runner) ? runner[0] : runner;
+    provider.workstation_offers = provider.workstation_offers?.map((offer) => offer.pool === pool ? { ...offer, free_slots: offer.free_slots - 1 } : offer);
+    return;
+  }
   provider.free_slots = (provider.free_slots ?? provider.max_concurrency ?? 1) - 1;
 }
 
@@ -105,6 +133,10 @@ export async function applySelfHostedCapacity(config: FreelaneConfig, options: C
 
   const providers = { ...config.providers };
   for (const [id, provider] of entries) {
+    if (provider.workstations) {
+      providers[id] = { ...provider, workstation_offers: await freelaneWorkstations(provider, options, fetchImpl) };
+      continue;
+    }
     if (provider.freelane_url) {
       providers[id] = { ...provider, free_slots: await freelaneCapacity(provider, options, fetchImpl) };
       continue;
@@ -145,24 +177,58 @@ export function freelanePool(provider: ProviderConfig): string | undefined {
 async function freelaneCapacity(provider: ProviderConfig, options: CapacityOptions, fetchImpl: FetchLike): Promise<number> {
   const pool = freelanePool(provider);
   if (!pool) throw new Error("a Freelane pool needs pool, or a single label naming it");
-  if (!options.idToken) throw new Error("reading a Freelane pool's capacity needs the workflow permission id-token: write");
+  const body = await callFreelane(provider, options, fetchImpl, "GetCapacity", { pool }, `pool ${pool}`);
+  // Protobuf JSON leaves out zero.
+  const free = body.freeSlots ?? 0;
+  if (typeof free !== "number") throw new Error(`Freelane at ${provider.freelane_url} sent a malformed capacity`);
+  return free;
+}
+
+// The control plane names architectures as Go does.
+const GOARCH: Record<string, RunnerArch> = { amd64: "x64", arm64: "arm64" };
+
+/** Asks a Freelane control plane what the workflow actor's own computers can run now. */
+async function freelaneWorkstations(provider: ProviderConfig, options: CapacityOptions, fetchImpl: FetchLike): Promise<WorkstationOffer[]> {
+  const body = await callFreelane(provider, options, fetchImpl, "ListWorkstations", {}, "workstations");
+  const offers = Array.isArray(body.offers) ? body.offers : [];
+  return offers.flatMap((offer: unknown) => {
+    if (!isRecord(offer) || typeof offer.pool !== "string" || !["linux", "macos", "windows"].includes(String(offer.os))) return [];
+    const arch = GOARCH[String(offer.arch)];
+    if (!arch) return [];
+    const version = typeof offer.osVersion === "string" && offer.osVersion ? offer.osVersion : undefined;
+    return [{
+      pool: offer.pool,
+      os: offer.os as WorkstationOffer["os"],
+      arch,
+      ...(version ? { os_version: version } : {}),
+      free_slots: typeof offer.freeSlots === "number" ? offer.freeSlots : 0
+    }];
+  });
+}
+
+async function callFreelane(
+  provider: ProviderConfig,
+  options: CapacityOptions,
+  fetchImpl: FetchLike,
+  method: string,
+  request: Record<string, unknown>,
+  what: string
+): Promise<Record<string, unknown>> {
+  if (!options.idToken) throw new Error(`reading Freelane ${what} needs the workflow permission id-token: write`);
   // The control plane only accepts tokens minted for its own address.
   const origin = new URL(provider.freelane_url ?? "").origin;
   const token = await options.idToken(origin);
-  const response = await fetchImpl(`${origin}/freelane.v1.CapacityService/GetCapacity`, {
+  const response = await fetchImpl(`${origin}/freelane.v1.CapacityService/${method}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
-    body: JSON.stringify({ pool })
+    body: JSON.stringify(request)
   });
   const body = await response.json().catch(() => undefined);
   if (!response.ok) {
     const message = isRecord(body) && typeof body.message === "string" ? body.message : response.statusText;
-    throw new Error(`Freelane at ${origin} refused pool ${pool}: ${response.status} ${message}`);
+    throw new Error(`Freelane at ${origin} refused ${what}: ${response.status} ${message}`);
   }
-  // Protobuf JSON leaves out zero.
-  const free = isRecord(body) ? body.freeSlots ?? 0 : 0;
-  if (typeof free !== "number") throw new Error(`Freelane at ${origin} sent a malformed capacity`);
-  return free;
+  return isRecord(body) ? body : {};
 }
 
 /** Marks every self-hosted provider that needs live runner state as full. */
@@ -180,17 +246,43 @@ function closed(provider: ProviderConfig): ProviderConfig {
 }
 
 /** Reads repository visibility and fork status from the workflow event payload. */
-export function routeContextFromEvent(event: unknown): RouteContext {
+/** Who started a run, from the runner's GITHUB_EVENT_NAME, GITHUB_ACTOR and GITHUB_TRIGGERING_ACTOR. */
+export interface RunStarter {
+  eventName?: string;
+  actor?: string;
+  triggeringActor?: string;
+}
+
+export function routeContextFromEvent(event: unknown, run?: RunStarter): RouteContext {
   const payload = isRecord(event) ? event : {};
   const repository = isRecord(payload.repository) ? payload.repository : {};
   const pullRequest = isRecord(payload.pull_request) ? payload.pull_request : undefined;
   const head = pullRequest && isRecord(pullRequest.head) && isRecord(pullRequest.head.repo) ? pullRequest.head.repo : undefined;
   const fork = head ? head.fork === true || (typeof head.full_name === "string" && head.full_name !== repository.full_name) : false;
+  const author = pullRequest && isRecord(pullRequest.user) && typeof pullRequest.user.login === "string" ? pullRequest.user.login : undefined;
   return {
     // Fail closed: anything but an explicit private: true counts as public.
     repositoryPrivate: repository.private === true,
-    forkPullRequest: fork
+    forkPullRequest: fork,
+    ...(run && { workstationRefusal: workstationRefusal(run, author) })
   };
+}
+
+/**
+ * Why a run isn't the actor's own work: workstations take only a push by the actor, or a pull
+ * request they wrote, that no one else re-ran. The control plane refuses anything else too.
+ */
+function workstationRefusal(run: RunStarter, pullRequestAuthor: string | undefined): string | undefined {
+  const actor = run.actor?.toLowerCase();
+  if (run.eventName !== "push" && run.eventName !== "pull_request") {
+    return `workstations take pushes and pull requests, not ${run.eventName ?? "unknown"} runs`;
+  }
+  if (!actor) return "GitHub named no actor for this run";
+  if (run.triggeringActor?.toLowerCase() !== actor) return `${run.triggeringActor ?? "someone else"} re-ran ${run.actor}'s run`;
+  if (run.eventName === "pull_request" && pullRequestAuthor?.toLowerCase() !== actor) {
+    return `the pull request is ${pullRequestAuthor ?? "someone else"}'s`;
+  }
+  return undefined;
 }
 
 function hasLabels(have: string[], want: string[]): boolean {

@@ -86,7 +86,7 @@ export function generateGitHubActionsWorkflow(
     "",
     "permissions:",
     "  contents: read",
-    "  actions: read",
+    ...routerPermissions(config).map((need) => `  ${need}`),
     "",
     "jobs:",
     "  freelane:",
@@ -275,7 +275,7 @@ export function migrateGitHubActionsWorkflowContent(
   }
 
   const routedAliasList = aliases.filter((alias) => routedAliases.has(alias.alias));
-  addPermissionsEdit(document, raw, edits, newline);
+  addPermissionsEdit(document, raw, edits, newline, routerPermissions(config));
   const router = routerJobYaml(config, routedAliasList, configPath, options.uses, newline);
   const existingRouter = findMapPair(jobsNode, "freelane");
   const existingRouterKeyRange = sourceRange(existingRouter?.key);
@@ -352,22 +352,31 @@ function sourceRange(value: unknown): SourceRange | undefined {
   return (value as { range?: SourceRange }).range;
 }
 
+/** Permissions the router job needs: actions: read to learn usage, and id-token: write to ask a Freelane control plane. */
+function routerPermissions(config: FreelaneConfig): string[] {
+  const needs = ["actions: read"];
+  if (Object.values(config.providers).some((provider) => provider.enabled !== false && provider.freelane_url)) needs.push("id-token: write");
+  return needs;
+}
+
 function addPermissionsEdit(
   document: ReturnType<typeof parseDocument>,
   raw: string,
   edits: TextEdit[],
-  newline: string
+  newline: string,
+  needs: string[]
 ): void {
   const permissions = document.get("permissions", true);
   if (isMap(permissions)) {
-    if (findMapPair(permissions, "actions")) return;
+    const missing = needs.filter((need) => !findMapPair(permissions, need.split(":")[0]!));
+    if (!missing.length) return;
     if (permissions.flow) {
       const range = sourceRange(permissions);
       if (!range) return;
       const close = raw.lastIndexOf("}", range[1]);
       let insert = close;
       while (insert > range[0] && /\s/.test(raw[insert - 1]!)) insert -= 1;
-      if (close >= range[0]) edits.push({ start: insert, end: insert, text: `${permissions.items.length ? ", " : ""}actions: read` });
+      if (close >= range[0]) edits.push({ start: insert, end: insert, text: `${permissions.items.length ? ", " : ""}${missing.join(", ")}` });
       return;
     }
     const last = permissions.items.at(-1);
@@ -377,7 +386,7 @@ function addPermissionsEdit(
     const end = valueRange[2] ?? valueRange[1];
     const start = lineStart(raw, keyRange[0]);
     const indent = raw.slice(start, keyRange[0]);
-    edits.push({ start: end, end, text: `${indent}actions: read${newline}` });
+    edits.push({ start: end, end, text: missing.map((need) => `${indent}${need}${newline}`).join("") });
     return;
   }
   if (permissions !== undefined) return;
@@ -390,7 +399,7 @@ function addPermissionsEdit(
   edits.push({
     start,
     end: start,
-    text: `permissions:${newline}  contents: read${newline}  actions: read${newline}${newline}`
+    text: `permissions:${newline}  contents: read${newline}${needs.map((need) => `  ${need}${newline}`).join("")}${newline}`
   });
 }
 

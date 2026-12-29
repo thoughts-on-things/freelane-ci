@@ -18,6 +18,8 @@ export interface SetupGitHubActionsOptions {
   providers?: string[];
   uses?: string;
   workflows: string[];
+  /** A Freelane URL: route each job to the actor's own computers once free minutes run out. */
+  workstations?: string;
 }
 
 export interface SetupGitHubActionsResult {
@@ -47,7 +49,10 @@ export function setupGitHubActions(options: SetupGitHubActionsOptions): SetupGit
 
   const providers = normalizeProviders(options.providers);
   const discovered = options.workflows.map((workflow) => discoverWorkflow(resolve(cwd, workflow)));
-  const config = buildDiscoveredConfig(discovered, providers, githubMinutesFor(options));
+  if (options.workstations !== undefined && !/^https:\/\/[^/]+\/?$/.test(options.workstations)) {
+    throw new Error("--workstations must be your Freelane's https address, such as https://ci.example.com");
+  }
+  const config = buildDiscoveredConfig(discovered, providers, githubMinutesFor(options), options.workstations);
   const migrations = discovered.map((workflow) => {
     const jobMap = Object.fromEntries(workflow.jobs.map((job) => [job.id, configKey(workflow.path, job.id, discovered)]));
     const migration = migrateGitHubActionsWorkflowContent(config, workflow.raw, {
@@ -100,12 +105,23 @@ function discoverWorkflow(path: string): DiscoveredWorkflow {
   return { path, raw, jobs, skipped };
 }
 
-function buildDiscoveredConfig(workflows: DiscoveredWorkflow[], providerIds: string[], githubMinutes: number | undefined): FreelaneConfig {
+function buildDiscoveredConfig(
+  workflows: DiscoveredWorkflow[],
+  hostedIds: string[],
+  githubMinutes: number | undefined,
+  workstations: string | undefined
+): FreelaneConfig {
   const providers: Record<string, ProviderConfig> = {};
-  for (const provider of providerIds) {
+  for (const provider of hostedIds) {
     providers[provider] = provider === "blacksmith"
       ? { enabled: true, free_minutes_per_month: 3000 }
       : githubMinutes === undefined ? { enabled: true } : { enabled: true, free_minutes_per_month: githubMinutes };
+  }
+  // Free minutes first, then the actor's own computers, then paid minutes as the fallback.
+  const providerIds = [...hostedIds];
+  if (workstations !== undefined) {
+    providers.workstations = { kind: "self_hosted", workstations: true, freelane_url: workstations.replace(/\/$/, "") };
+    providerIds.push("workstations");
   }
 
   const jobs: Record<string, JobConfig> = {};
@@ -119,7 +135,7 @@ function buildDiscoveredConfig(workflows: DiscoveredWorkflow[], providerIds: str
     version: 1,
     defaults: {
       paid: "avoid",
-      fallback: { mode: "pre_schedule", providers: paidFallbackProviders(providerIds) }
+      fallback: { mode: "pre_schedule", providers: paidFallbackProviders(hostedIds) }
     },
     providers,
     jobs

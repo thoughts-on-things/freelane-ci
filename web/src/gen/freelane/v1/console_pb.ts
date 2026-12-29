@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file freelane/v1/console.proto.
  */
 export const file_freelane_v1_console: GenFile = /*@__PURE__*/
-  fileDesc("ChlmcmVlbGFuZS92MS9jb25zb2xlLnByb3RvEgtmcmVlbGFuZS52MSITChFHZXRTZXNzaW9uUmVxdWVzdCJJChJHZXRTZXNzaW9uUmVzcG9uc2USDQoFbG9naW4YASABKAkSFQoNc2lnbl9vdXRfcGF0aBgCIAEoCRINCgVhZG1pbhgDIAEoCCIYChZTaWduT3V0RXZlcnlvbmVSZXF1ZXN0IigKF1NpZ25PdXRFdmVyeW9uZVJlc3BvbnNlEg0KBWVuZGVkGAEgASgDIj8KFkxpc3RBdWRpdEV2ZW50c1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgFEhIKCnBhZ2VfdG9rZW4YAiABKAkiWwoXTGlzdEF1ZGl0RXZlbnRzUmVzcG9uc2USJwoGZXZlbnRzGAEgAygLMhcuZnJlZWxhbmUudjEuQXVkaXRFdmVudBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkifAoKQXVkaXRFdmVudBIKCgJpZBgBIAEoAxImCgJhdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWN0b3IYAyABKAkSDgoGYWN0aW9uGAQgASgJEg8KB3N1YmplY3QYBSABKAkSCgoCaXAYBiABKAkiLAocQ3JlYXRlRW5yb2xsbWVudFRva2VuUmVxdWVzdBIMCgRuYW1lGAEgASgJIocBCh1DcmVhdGVFbnJvbGxtZW50VG9rZW5SZXNwb25zZRINCgV0b2tlbhgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpzZXJ2ZXJfdXJsGAMgASgJEhMKC2FnZW50X2ltYWdlGAQgASgJIiAKElJldm9rZUFnZW50UmVxdWVzdBIKCgJpZBgBIAEoCSIVChNSZXZva2VBZ2VudFJlc3BvbnNlIiIKEkdldENhcGFjaXR5UmVxdWVzdBIMCgRwb29sGAEgASgJIikKE0dldENhcGFjaXR5UmVzcG9uc2USEgoKZnJlZV9zbG90cxgBIAEoBTLBAQoOU2Vzc2lvblNlcnZpY2USTwoKR2V0U2Vzc2lvbhIeLmZyZWVsYW5lLnYxLkdldFNlc3Npb25SZXF1ZXN0Gh8uZnJlZWxhbmUudjEuR2V0U2Vzc2lvblJlc3BvbnNlIgASXgoPU2lnbk91dEV2ZXJ5b25lEiMuZnJlZWxhbmUudjEuU2lnbk91dEV2ZXJ5b25lUmVxdWVzdBokLmZyZWVsYW5lLnYxLlNpZ25PdXRFdmVyeW9uZVJlc3BvbnNlIgAybgoMQXVkaXRTZXJ2aWNlEl4KD0xpc3RBdWRpdEV2ZW50cxIjLmZyZWVsYW5lLnYxLkxpc3RBdWRpdEV2ZW50c1JlcXVlc3QaJC5mcmVlbGFuZS52MS5MaXN0QXVkaXRFdmVudHNSZXNwb25zZSIAMtUBCg1BZ2VudHNTZXJ2aWNlEnAKFUNyZWF0ZUVucm9sbG1lbnRUb2tlbhIpLmZyZWVsYW5lLnYxLkNyZWF0ZUVucm9sbG1lbnRUb2tlblJlcXVlc3QaKi5mcmVlbGFuZS52MS5DcmVhdGVFbnJvbGxtZW50VG9rZW5SZXNwb25zZSIAElIKC1Jldm9rZUFnZW50Eh8uZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXF1ZXN0GiAuZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXNwb25zZSIAMmUKD0NhcGFjaXR5U2VydmljZRJSCgtHZXRDYXBhY2l0eRIfLmZyZWVsYW5lLnYxLkdldENhcGFjaXR5UmVxdWVzdBogLmZyZWVsYW5lLnYxLkdldENhcGFjaXR5UmVzcG9uc2UiAEJPWk1naXRodWIuY29tL3Rob3VnaHRzLW9uLXRoaW5ncy9mcmVlbGFuZS1jaS9pbnRlcm5hbC9hcGkvZnJlZWxhbmUvdjE7ZnJlZWxhbmV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChlmcmVlbGFuZS92MS9jb25zb2xlLnByb3RvEgtmcmVlbGFuZS52MSITChFHZXRTZXNzaW9uUmVxdWVzdCJjChJHZXRTZXNzaW9uUmVzcG9uc2USDQoFbG9naW4YASABKAkSFQoNc2lnbl9vdXRfcGF0aBgCIAEoCRINCgVhZG1pbhgDIAEoCBIYChBhZGRfd29ya3N0YXRpb25zGAQgASgIIhgKFlNpZ25PdXRFdmVyeW9uZVJlcXVlc3QiKAoXU2lnbk91dEV2ZXJ5b25lUmVzcG9uc2USDQoFZW5kZWQYASABKAMiPwoWTGlzdEF1ZGl0RXZlbnRzUmVxdWVzdBIRCglwYWdlX3NpemUYASABKAUSEgoKcGFnZV90b2tlbhgCIAEoCSJbChdMaXN0QXVkaXRFdmVudHNSZXNwb25zZRInCgZldmVudHMYASADKAsyFy5mcmVlbGFuZS52MS5BdWRpdEV2ZW50EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJ8CgpBdWRpdEV2ZW50EgoKAmlkGAEgASgDEiYKAmF0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVhY3RvchgDIAEoCRIOCgZhY3Rpb24YBCABKAkSDwoHc3ViamVjdBgFIAEoCRIKCgJpcBgGIAEoCSIsChxDcmVhdGVFbnJvbGxtZW50VG9rZW5SZXF1ZXN0EgwKBG5hbWUYASABKAkihwEKHUNyZWF0ZUVucm9sbG1lbnRUb2tlblJlc3BvbnNlEg0KBXRva2VuGAEgASgJEi4KCmV4cGlyZXNfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNlcnZlcl91cmwYAyABKAkSEwoLYWdlbnRfaW1hZ2UYBCABKAkiIAoSUmV2b2tlQWdlbnRSZXF1ZXN0EgoKAmlkGAEgASgJIhUKE1Jldm9rZUFnZW50UmVzcG9uc2UiFgoUR2V0QWdlbnRTZXR1cFJlcXVlc3QiVAoVR2V0QWdlbnRTZXR1cFJlc3BvbnNlEhIKCnNlcnZlcl91cmwYASABKAkSEQoJZG93bmxvYWRzGAIgASgIEhQKDHdvcmtzdGF0aW9ucxgDIAEoCCIqChVHZXREZXZpY2VMb2dpblJlcXVlc3QSEQoJdXNlcl9jb2RlGAEgASgJInwKFkdldERldmljZUxvZ2luUmVzcG9uc2USDAoEaG9zdBgBIAEoCRIKCgJvcxgCIAEoCRIMCgRhcmNoGAMgASgJEgoKAmlwGAQgASgJEi4KCmV4cGlyZXNfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIi4KGUFwcHJvdmVEZXZpY2VMb2dpblJlcXVlc3QSEQoJdXNlcl9jb2RlGAEgASgJIhwKGkFwcHJvdmVEZXZpY2VMb2dpblJlc3BvbnNlIkoKEVBhdXNlQWdlbnRSZXF1ZXN0EgoKAmlkGAEgASgJEikKBXVudGlsGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIUChJQYXVzZUFnZW50UmVzcG9uc2UiIgoSR2V0Q2FwYWNpdHlSZXF1ZXN0EgwKBHBvb2wYASABKAkiKQoTR2V0Q2FwYWNpdHlSZXNwb25zZRISCgpmcmVlX3Nsb3RzGAEgASgFIhkKF0xpc3RXb3Jrc3RhdGlvbnNSZXF1ZXN0IkkKGExpc3RXb3Jrc3RhdGlvbnNSZXNwb25zZRItCgZvZmZlcnMYASADKAsyHS5mcmVlbGFuZS52MS5Xb3Jrc3RhdGlvbk9mZmVyImIKEFdvcmtzdGF0aW9uT2ZmZXISDAoEcG9vbBgBIAEoCRIKCgJvcxgCIAEoCRIMCgRhcmNoGAMgASgJEhIKCm9zX3ZlcnNpb24YBCABKAkSEgoKZnJlZV9zbG90cxgFIAEoBTLBAQoOU2Vzc2lvblNlcnZpY2USTwoKR2V0U2Vzc2lvbhIeLmZyZWVsYW5lLnYxLkdldFNlc3Npb25SZXF1ZXN0Gh8uZnJlZWxhbmUudjEuR2V0U2Vzc2lvblJlc3BvbnNlIgASXgoPU2lnbk91dEV2ZXJ5b25lEiMuZnJlZWxhbmUudjEuU2lnbk91dEV2ZXJ5b25lUmVxdWVzdBokLmZyZWVsYW5lLnYxLlNpZ25PdXRFdmVyeW9uZVJlc3BvbnNlIgAybgoMQXVkaXRTZXJ2aWNlEl4KD0xpc3RBdWRpdEV2ZW50cxIjLmZyZWVsYW5lLnYxLkxpc3RBdWRpdEV2ZW50c1JlcXVlc3QaJC5mcmVlbGFuZS52MS5MaXN0QXVkaXRFdmVudHNSZXNwb25zZSIAMsYECg1BZ2VudHNTZXJ2aWNlEnAKFUNyZWF0ZUVucm9sbG1lbnRUb2tlbhIpLmZyZWVsYW5lLnYxLkNyZWF0ZUVucm9sbG1lbnRUb2tlblJlcXVlc3QaKi5mcmVlbGFuZS52MS5DcmVhdGVFbnJvbGxtZW50VG9rZW5SZXNwb25zZSIAElIKC1Jldm9rZUFnZW50Eh8uZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXF1ZXN0GiAuZnJlZWxhbmUudjEuUmV2b2tlQWdlbnRSZXNwb25zZSIAElgKDUdldEFnZW50U2V0dXASIS5mcmVlbGFuZS52MS5HZXRBZ2VudFNldHVwUmVxdWVzdBoiLmZyZWVsYW5lLnYxLkdldEFnZW50U2V0dXBSZXNwb25zZSIAElsKDkdldERldmljZUxvZ2luEiIuZnJlZWxhbmUudjEuR2V0RGV2aWNlTG9naW5SZXF1ZXN0GiMuZnJlZWxhbmUudjEuR2V0RGV2aWNlTG9naW5SZXNwb25zZSIAEmcKEkFwcHJvdmVEZXZpY2VMb2dpbhImLmZyZWVsYW5lLnYxLkFwcHJvdmVEZXZpY2VMb2dpblJlcXVlc3QaJy5mcmVlbGFuZS52MS5BcHByb3ZlRGV2aWNlTG9naW5SZXNwb25zZSIAEk8KClBhdXNlQWdlbnQSHi5mcmVlbGFuZS52MS5QYXVzZUFnZW50UmVxdWVzdBofLmZyZWVsYW5lLnYxLlBhdXNlQWdlbnRSZXNwb25zZSIAMsgBCg9DYXBhY2l0eVNlcnZpY2USUgoLR2V0Q2FwYWNpdHkSHy5mcmVlbGFuZS52MS5HZXRDYXBhY2l0eVJlcXVlc3QaIC5mcmVlbGFuZS52MS5HZXRDYXBhY2l0eVJlc3BvbnNlIgASYQoQTGlzdFdvcmtzdGF0aW9ucxIkLmZyZWVsYW5lLnYxLkxpc3RXb3Jrc3RhdGlvbnNSZXF1ZXN0GiUuZnJlZWxhbmUudjEuTGlzdFdvcmtzdGF0aW9uc1Jlc3BvbnNlIgBCT1pNZ2l0aHViLmNvbS90aG91Z2h0cy1vbi10aGluZ3MvZnJlZWxhbmUtY2kvaW50ZXJuYWwvYXBpL2ZyZWVsYW5lL3YxO2ZyZWVsYW5ldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message freelane.v1.GetSessionRequest
@@ -52,6 +52,13 @@ export type GetSessionResponse = Message<"freelane.v1.GetSessionResponse"> & {
    * @generated from field: bool admin = 3;
    */
   admin: boolean;
+
+  /**
+   * Whether this user may add their own computers as workstations.
+   *
+   * @generated from field: bool add_workstations = 4;
+   */
+  addWorkstations: boolean;
 };
 
 /**
@@ -164,8 +171,8 @@ export type AuditEvent = Message<"freelane.v1.AuditEvent"> & {
 
   /**
    * One of signed_in, sign_in_refused, signed_out, membership_lost,
-   * signed_out_everyone, enrollment_token_created, agent_enrolled and
-   * agent_revoked.
+   * signed_out_everyone, enrollment_token_created, agent_enrolled,
+   * device_approved, agent_paused, agent_resumed and agent_revoked.
    *
    * @generated from field: string action = 4;
    */
@@ -281,6 +288,178 @@ export const RevokeAgentResponseSchema: GenMessage<RevokeAgentResponse> = /*@__P
   messageDesc(file_freelane_v1_console, 10);
 
 /**
+ * @generated from message freelane.v1.GetAgentSetupRequest
+ */
+export type GetAgentSetupRequest = Message<"freelane.v1.GetAgentSetupRequest"> & {
+};
+
+/**
+ * Describes the message freelane.v1.GetAgentSetupRequest.
+ * Use `create(GetAgentSetupRequestSchema)` to create a new message.
+ */
+export const GetAgentSetupRequestSchema: GenMessage<GetAgentSetupRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 11);
+
+/**
+ * @generated from message freelane.v1.GetAgentSetupResponse
+ */
+export type GetAgentSetupResponse = Message<"freelane.v1.GetAgentSetupResponse"> & {
+  /**
+   * The address agents dial, from FREELANE_AGENT_URL. Empty when unset.
+   *
+   * @generated from field: string server_url = 1;
+   */
+  serverUrl: string;
+
+  /**
+   * Whether the control plane serves agent binaries and install scripts at
+   * server_url/agent/, which its published image does.
+   *
+   * @generated from field: bool downloads = 2;
+   */
+  downloads: boolean;
+
+  /**
+   * Whether workstations are on, so members can add their own computers.
+   *
+   * @generated from field: bool workstations = 3;
+   */
+  workstations: boolean;
+};
+
+/**
+ * Describes the message freelane.v1.GetAgentSetupResponse.
+ * Use `create(GetAgentSetupResponseSchema)` to create a new message.
+ */
+export const GetAgentSetupResponseSchema: GenMessage<GetAgentSetupResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 12);
+
+/**
+ * @generated from message freelane.v1.GetDeviceLoginRequest
+ */
+export type GetDeviceLoginRequest = Message<"freelane.v1.GetDeviceLoginRequest"> & {
+  /**
+   * @generated from field: string user_code = 1;
+   */
+  userCode: string;
+};
+
+/**
+ * Describes the message freelane.v1.GetDeviceLoginRequest.
+ * Use `create(GetDeviceLoginRequestSchema)` to create a new message.
+ */
+export const GetDeviceLoginRequestSchema: GenMessage<GetDeviceLoginRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 13);
+
+/**
+ * @generated from message freelane.v1.GetDeviceLoginResponse
+ */
+export type GetDeviceLoginResponse = Message<"freelane.v1.GetDeviceLoginResponse"> & {
+  /**
+   * The machine's host name, GOOS and GOARCH, as it said.
+   *
+   * @generated from field: string host = 1;
+   */
+  host: string;
+
+  /**
+   * @generated from field: string os = 2;
+   */
+  os: string;
+
+  /**
+   * @generated from field: string arch = 3;
+   */
+  arch: string;
+
+  /**
+   * Where the login came from.
+   *
+   * @generated from field: string ip = 4;
+   */
+  ip: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 5;
+   */
+  expiresAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message freelane.v1.GetDeviceLoginResponse.
+ * Use `create(GetDeviceLoginResponseSchema)` to create a new message.
+ */
+export const GetDeviceLoginResponseSchema: GenMessage<GetDeviceLoginResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 14);
+
+/**
+ * @generated from message freelane.v1.ApproveDeviceLoginRequest
+ */
+export type ApproveDeviceLoginRequest = Message<"freelane.v1.ApproveDeviceLoginRequest"> & {
+  /**
+   * @generated from field: string user_code = 1;
+   */
+  userCode: string;
+};
+
+/**
+ * Describes the message freelane.v1.ApproveDeviceLoginRequest.
+ * Use `create(ApproveDeviceLoginRequestSchema)` to create a new message.
+ */
+export const ApproveDeviceLoginRequestSchema: GenMessage<ApproveDeviceLoginRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 15);
+
+/**
+ * @generated from message freelane.v1.ApproveDeviceLoginResponse
+ */
+export type ApproveDeviceLoginResponse = Message<"freelane.v1.ApproveDeviceLoginResponse"> & {
+};
+
+/**
+ * Describes the message freelane.v1.ApproveDeviceLoginResponse.
+ * Use `create(ApproveDeviceLoginResponseSchema)` to create a new message.
+ */
+export const ApproveDeviceLoginResponseSchema: GenMessage<ApproveDeviceLoginResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 16);
+
+/**
+ * @generated from message freelane.v1.PauseAgentRequest
+ */
+export type PauseAgentRequest = Message<"freelane.v1.PauseAgentRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Unset resumes the workstation.
+   *
+   * @generated from field: google.protobuf.Timestamp until = 2;
+   */
+  until?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message freelane.v1.PauseAgentRequest.
+ * Use `create(PauseAgentRequestSchema)` to create a new message.
+ */
+export const PauseAgentRequestSchema: GenMessage<PauseAgentRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 17);
+
+/**
+ * @generated from message freelane.v1.PauseAgentResponse
+ */
+export type PauseAgentResponse = Message<"freelane.v1.PauseAgentResponse"> & {
+};
+
+/**
+ * Describes the message freelane.v1.PauseAgentResponse.
+ * Use `create(PauseAgentResponseSchema)` to create a new message.
+ */
+export const PauseAgentResponseSchema: GenMessage<PauseAgentResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 18);
+
+/**
  * @generated from message freelane.v1.GetCapacityRequest
  */
 export type GetCapacityRequest = Message<"freelane.v1.GetCapacityRequest"> & {
@@ -295,7 +474,7 @@ export type GetCapacityRequest = Message<"freelane.v1.GetCapacityRequest"> & {
  * Use `create(GetCapacityRequestSchema)` to create a new message.
  */
 export const GetCapacityRequestSchema: GenMessage<GetCapacityRequest> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 11);
+  messageDesc(file_freelane_v1_console, 19);
 
 /**
  * @generated from message freelane.v1.GetCapacityResponse
@@ -314,7 +493,84 @@ export type GetCapacityResponse = Message<"freelane.v1.GetCapacityResponse"> & {
  * Use `create(GetCapacityResponseSchema)` to create a new message.
  */
 export const GetCapacityResponseSchema: GenMessage<GetCapacityResponse> = /*@__PURE__*/
-  messageDesc(file_freelane_v1_console, 12);
+  messageDesc(file_freelane_v1_console, 20);
+
+/**
+ * @generated from message freelane.v1.ListWorkstationsRequest
+ */
+export type ListWorkstationsRequest = Message<"freelane.v1.ListWorkstationsRequest"> & {
+};
+
+/**
+ * Describes the message freelane.v1.ListWorkstationsRequest.
+ * Use `create(ListWorkstationsRequestSchema)` to create a new message.
+ */
+export const ListWorkstationsRequestSchema: GenMessage<ListWorkstationsRequest> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 21);
+
+/**
+ * @generated from message freelane.v1.ListWorkstationsResponse
+ */
+export type ListWorkstationsResponse = Message<"freelane.v1.ListWorkstationsResponse"> & {
+  /**
+   * One per platform the actor's workstations offer, free or not.
+   *
+   * @generated from field: repeated freelane.v1.WorkstationOffer offers = 1;
+   */
+  offers: WorkstationOffer[];
+};
+
+/**
+ * Describes the message freelane.v1.ListWorkstationsResponse.
+ * Use `create(ListWorkstationsResponseSchema)` to create a new message.
+ */
+export const ListWorkstationsResponseSchema: GenMessage<ListWorkstationsResponse> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 22);
+
+/**
+ * @generated from message freelane.v1.WorkstationOffer
+ */
+export type WorkstationOffer = Message<"freelane.v1.WorkstationOffer"> & {
+  /**
+   * The pool, which is also the runs-on label.
+   *
+   * @generated from field: string pool = 1;
+   */
+  pool: string;
+
+  /**
+   * linux, macos or windows.
+   *
+   * @generated from field: string os = 2;
+   */
+  os: string;
+
+  /**
+   * GOARCH, such as amd64 or arm64.
+   *
+   * @generated from field: string arch = 3;
+   */
+  arch: string;
+
+  /**
+   * @generated from field: string os_version = 4;
+   */
+  osVersion: string;
+
+  /**
+   * Jobs it can start now, less the jobs already waiting for it.
+   *
+   * @generated from field: int32 free_slots = 5;
+   */
+  freeSlots: number;
+};
+
+/**
+ * Describes the message freelane.v1.WorkstationOffer.
+ * Use `create(WorkstationOfferSchema)` to create a new message.
+ */
+export const WorkstationOfferSchema: GenMessage<WorkstationOffer> = /*@__PURE__*/
+  messageDesc(file_freelane_v1_console, 23);
 
 /**
  * SessionService tells the dashboard who is signed in, and lets admins end
@@ -364,12 +620,15 @@ export const AuditService: GenService<{
   serviceDesc(file_freelane_v1_console, 1);
 
 /**
- * AgentsService enrolls and revokes agents. Every call needs a signed-in admin.
+ * AgentsService enrolls, pauses and revokes agents. Servers are admins' to
+ * enroll; a workstation belongs to the member who approved it.
  *
  * @generated from service freelane.v1.AgentsService
  */
 export const AgentsService: GenService<{
   /**
+   * Admins only.
+   *
    * @generated from rpc freelane.v1.AgentsService.CreateEnrollmentToken
    */
   createEnrollmentToken: {
@@ -378,12 +637,55 @@ export const AgentsService: GenService<{
     output: typeof CreateEnrollmentTokenResponseSchema;
   },
   /**
+   * Admins, or a workstation's owner.
+   *
    * @generated from rpc freelane.v1.AgentsService.RevokeAgent
    */
   revokeAgent: {
     methodKind: "unary";
     input: typeof RevokeAgentRequestSchema;
     output: typeof RevokeAgentResponseSchema;
+  },
+  /**
+   * What a new machine's install command needs. Any signed-in user.
+   *
+   * @generated from rpc freelane.v1.AgentsService.GetAgentSetup
+   */
+  getAgentSetup: {
+    methodKind: "unary";
+    input: typeof GetAgentSetupRequestSchema;
+    output: typeof GetAgentSetupResponseSchema;
+  },
+  /**
+   * The machine waiting behind a device login's user code, so the user sees
+   * what they approve. Users who may add workstations.
+   *
+   * @generated from rpc freelane.v1.AgentsService.GetDeviceLogin
+   */
+  getDeviceLogin: {
+    methodKind: "unary";
+    input: typeof GetDeviceLoginRequestSchema;
+    output: typeof GetDeviceLoginResponseSchema;
+  },
+  /**
+   * Makes the machine a workstation of the caller.
+   *
+   * @generated from rpc freelane.v1.AgentsService.ApproveDeviceLogin
+   */
+  approveDeviceLogin: {
+    methodKind: "unary";
+    input: typeof ApproveDeviceLoginRequestSchema;
+    output: typeof ApproveDeviceLoginResponseSchema;
+  },
+  /**
+   * Pauses or resumes a workstation. Admins, or its owner.
+   *
+   * @generated from rpc freelane.v1.AgentsService.PauseAgent
+   */
+  pauseAgent: {
+    methodKind: "unary";
+    input: typeof PauseAgentRequestSchema;
+    output: typeof PauseAgentResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_freelane_v1_console, 2);
@@ -402,6 +704,17 @@ export const CapacityService: GenService<{
     methodKind: "unary";
     input: typeof GetCapacityRequestSchema;
     output: typeof GetCapacityResponseSchema;
+  },
+  /**
+   * ListWorkstations offers the workstations of the workflow's actor, the only
+   * person whose jobs they run.
+   *
+   * @generated from rpc freelane.v1.CapacityService.ListWorkstations
+   */
+  listWorkstations: {
+    methodKind: "unary";
+    input: typeof ListWorkstationsRequestSchema;
+    output: typeof ListWorkstationsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_freelane_v1_console, 3);

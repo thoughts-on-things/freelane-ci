@@ -44,6 +44,7 @@ func (f *fakeGitHub) RemoveRunner(_ context.Context, _ string, id int64) error {
 }
 
 type fixture struct {
+	svc      *Services
 	store    *store.Store
 	github   *fakeGitHub
 	issuer   *githubtest.Issuer
@@ -64,6 +65,8 @@ func asViewer[T any](msg *T) *connect.Request[T] {
 
 // newFixture serves the console as signed-in admin octocat, or viewer mona
 // for calls made asViewer. A proxy signs them in.
+var testWorkstations = store.Workstations{Scope: "my-org", RunnerGroupID: 1, MaxRunners: 4, Image: "r"}
+
 var testSetup = AgentSetup{URL: "https://agents.example.com", Image: "ghcr.io/thoughts-on-things/freelane-agent:v1.0.0"}
 
 func newFixture(t *testing.T) *fixture {
@@ -76,13 +79,13 @@ func newFixtureLimited(t *testing.T, perRepo *limit.Limiter) *fixture {
 	must(t, s.SyncPools(t.Context(), []store.Pool{
 		{Name: "pool", Scope: "my-org", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 2},
 		{Name: "repo-pool", Scope: "my-org/app", RunnerGroupID: 1, Arch: "amd64", Image: "r", MaxRunners: 2},
-	}))
+	}, &testWorkstations))
 	issuer := githubtest.NewIssuer(t)
 	gh := &fakeGitHub{}
 	public, _ := url.Parse("https://ci.example.com")
 	a := auth.New(auth.Config{PublicURL: public}, s, time.Now, slog.New(slog.DiscardHandler))
 	svc := New(s, gh, github.NewOIDC(issuer.Server.URL, "https://ci.example.com", issuer.Server.Client(), func() time.Time { return t0 }),
-		a, testSetup, func() time.Time { return t0 }, slog.New(slog.DiscardHandler))
+		a, testSetup, &testWorkstations, func() time.Time { return t0 }, slog.New(slog.DiscardHandler))
 	signedIn := func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user := auth.User{Login: "octocat", Admin: true}
@@ -107,7 +110,7 @@ func newFixtureLimited(t *testing.T, perRepo *limit.Limiter) *fixture {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return &fixture{
-		store: s, github: gh, issuer: issuer, server: server,
+		store: s, github: gh, issuer: issuer, server: server, svc: svc,
 		fleet:    freelanev1connect.NewFleetServiceClient(server.Client(), server.URL),
 		agents:   freelanev1connect.NewAgentsServiceClient(server.Client(), server.URL),
 		sessions: freelanev1connect.NewSessionServiceClient(server.Client(), server.URL),
@@ -285,17 +288,24 @@ func TestViewersOnlyView(t *testing.T) {
 	if session.Msg.Login != "mona" || session.Msg.Admin {
 		t.Fatalf("session = %+v, want viewer mona", session.Msg)
 	}
+	must(t, f.store.CreateEnrollmentToken(ctx, token.Hash("t"), "server", "octocat", t0.Add(time.Hour)))
+	server, err := f.store.Enroll(ctx, token.Hash("t"), []byte("c"), "", t0)
+	must(t, err)
 	calls := map[string]func() error{
 		"enroll": func() error {
 			_, err := f.agents.CreateEnrollmentToken(ctx, asViewer(&freelanev1.CreateEnrollmentTokenRequest{Name: "box"}))
 			return err
 		},
 		"revoke": func() error {
-			_, err := f.agents.RevokeAgent(ctx, asViewer(&freelanev1.RevokeAgentRequest{Id: "a"}))
+			_, err := f.agents.RevokeAgent(ctx, asViewer(&freelanev1.RevokeAgentRequest{Id: server.ID}))
 			return err
 		},
 		"audit": func() error {
 			_, err := f.audit.ListAuditEvents(ctx, asViewer(&freelanev1.ListAuditEventsRequest{}))
+			return err
+		},
+		"pause a server": func() error {
+			_, err := f.agents.PauseAgent(ctx, asViewer(&freelanev1.PauseAgentRequest{Id: server.ID}))
 			return err
 		},
 		"sign everyone out": func() error {

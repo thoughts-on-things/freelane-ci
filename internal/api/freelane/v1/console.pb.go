@@ -66,9 +66,11 @@ type GetSessionResponse struct {
 	SignOutPath string `protobuf:"bytes,2,opt,name=sign_out_path,json=signOutPath,proto3" json:"sign_out_path,omitempty"`
 	// Admins may enroll and revoke agents, read the audit log and sign
 	// everyone out; everyone else only views.
-	Admin         bool `protobuf:"varint,3,opt,name=admin,proto3" json:"admin,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Admin bool `protobuf:"varint,3,opt,name=admin,proto3" json:"admin,omitempty"`
+	// Whether this user may add their own computers as workstations.
+	AddWorkstations bool `protobuf:"varint,4,opt,name=add_workstations,json=addWorkstations,proto3" json:"add_workstations,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetSessionResponse) Reset() {
@@ -118,6 +120,13 @@ func (x *GetSessionResponse) GetSignOutPath() string {
 func (x *GetSessionResponse) GetAdmin() bool {
 	if x != nil {
 		return x.Admin
+	}
+	return false
+}
+
+func (x *GetSessionResponse) GetAddWorkstations() bool {
+	if x != nil {
+		return x.AddWorkstations
 	}
 	return false
 }
@@ -316,8 +325,8 @@ type AuditEvent struct {
 	// The user or agent that acted.
 	Actor string `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
 	// One of signed_in, sign_in_refused, signed_out, membership_lost,
-	// signed_out_everyone, enrollment_token_created, agent_enrolled and
-	// agent_revoked.
+	// signed_out_everyone, enrollment_token_created, agent_enrolled,
+	// device_approved, agent_paused, agent_resumed and agent_revoked.
 	Action string `protobuf:"bytes,4,opt,name=action,proto3" json:"action,omitempty"`
 	// What it acted on, such as an agent's name.
 	Subject string `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
@@ -595,6 +604,397 @@ func (*RevokeAgentResponse) Descriptor() ([]byte, []int) {
 	return file_freelane_v1_console_proto_rawDescGZIP(), []int{10}
 }
 
+type GetAgentSetupRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetAgentSetupRequest) Reset() {
+	*x = GetAgentSetupRequest{}
+	mi := &file_freelane_v1_console_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetAgentSetupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetAgentSetupRequest) ProtoMessage() {}
+
+func (x *GetAgentSetupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetAgentSetupRequest.ProtoReflect.Descriptor instead.
+func (*GetAgentSetupRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{11}
+}
+
+type GetAgentSetupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The address agents dial, from FREELANE_AGENT_URL. Empty when unset.
+	ServerUrl string `protobuf:"bytes,1,opt,name=server_url,json=serverUrl,proto3" json:"server_url,omitempty"`
+	// Whether the control plane serves agent binaries and install scripts at
+	// server_url/agent/, which its published image does.
+	Downloads bool `protobuf:"varint,2,opt,name=downloads,proto3" json:"downloads,omitempty"`
+	// Whether workstations are on, so members can add their own computers.
+	Workstations  bool `protobuf:"varint,3,opt,name=workstations,proto3" json:"workstations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetAgentSetupResponse) Reset() {
+	*x = GetAgentSetupResponse{}
+	mi := &file_freelane_v1_console_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetAgentSetupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetAgentSetupResponse) ProtoMessage() {}
+
+func (x *GetAgentSetupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetAgentSetupResponse.ProtoReflect.Descriptor instead.
+func (*GetAgentSetupResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *GetAgentSetupResponse) GetServerUrl() string {
+	if x != nil {
+		return x.ServerUrl
+	}
+	return ""
+}
+
+func (x *GetAgentSetupResponse) GetDownloads() bool {
+	if x != nil {
+		return x.Downloads
+	}
+	return false
+}
+
+func (x *GetAgentSetupResponse) GetWorkstations() bool {
+	if x != nil {
+		return x.Workstations
+	}
+	return false
+}
+
+type GetDeviceLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserCode      string                 `protobuf:"bytes,1,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDeviceLoginRequest) Reset() {
+	*x = GetDeviceLoginRequest{}
+	mi := &file_freelane_v1_console_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDeviceLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDeviceLoginRequest) ProtoMessage() {}
+
+func (x *GetDeviceLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDeviceLoginRequest.ProtoReflect.Descriptor instead.
+func (*GetDeviceLoginRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *GetDeviceLoginRequest) GetUserCode() string {
+	if x != nil {
+		return x.UserCode
+	}
+	return ""
+}
+
+type GetDeviceLoginResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The machine's host name, GOOS and GOARCH, as it said.
+	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Os   string `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
+	Arch string `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
+	// Where the login came from.
+	Ip            string                 `protobuf:"bytes,4,opt,name=ip,proto3" json:"ip,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDeviceLoginResponse) Reset() {
+	*x = GetDeviceLoginResponse{}
+	mi := &file_freelane_v1_console_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDeviceLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDeviceLoginResponse) ProtoMessage() {}
+
+func (x *GetDeviceLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDeviceLoginResponse.ProtoReflect.Descriptor instead.
+func (*GetDeviceLoginResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GetDeviceLoginResponse) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *GetDeviceLoginResponse) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *GetDeviceLoginResponse) GetArch() string {
+	if x != nil {
+		return x.Arch
+	}
+	return ""
+}
+
+func (x *GetDeviceLoginResponse) GetIp() string {
+	if x != nil {
+		return x.Ip
+	}
+	return ""
+}
+
+func (x *GetDeviceLoginResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+type ApproveDeviceLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserCode      string                 `protobuf:"bytes,1,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveDeviceLoginRequest) Reset() {
+	*x = ApproveDeviceLoginRequest{}
+	mi := &file_freelane_v1_console_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveDeviceLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveDeviceLoginRequest) ProtoMessage() {}
+
+func (x *ApproveDeviceLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveDeviceLoginRequest.ProtoReflect.Descriptor instead.
+func (*ApproveDeviceLoginRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ApproveDeviceLoginRequest) GetUserCode() string {
+	if x != nil {
+		return x.UserCode
+	}
+	return ""
+}
+
+type ApproveDeviceLoginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveDeviceLoginResponse) Reset() {
+	*x = ApproveDeviceLoginResponse{}
+	mi := &file_freelane_v1_console_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveDeviceLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveDeviceLoginResponse) ProtoMessage() {}
+
+func (x *ApproveDeviceLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveDeviceLoginResponse.ProtoReflect.Descriptor instead.
+func (*ApproveDeviceLoginResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{16}
+}
+
+type PauseAgentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Unset resumes the workstation.
+	Until         *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=until,proto3" json:"until,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PauseAgentRequest) Reset() {
+	*x = PauseAgentRequest{}
+	mi := &file_freelane_v1_console_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PauseAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PauseAgentRequest) ProtoMessage() {}
+
+func (x *PauseAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PauseAgentRequest.ProtoReflect.Descriptor instead.
+func (*PauseAgentRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *PauseAgentRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PauseAgentRequest) GetUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Until
+	}
+	return nil
+}
+
+type PauseAgentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PauseAgentResponse) Reset() {
+	*x = PauseAgentResponse{}
+	mi := &file_freelane_v1_console_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PauseAgentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PauseAgentResponse) ProtoMessage() {}
+
+func (x *PauseAgentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PauseAgentResponse.ProtoReflect.Descriptor instead.
+func (*PauseAgentResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{18}
+}
+
 type GetCapacityRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Pool          string                 `protobuf:"bytes,1,opt,name=pool,proto3" json:"pool,omitempty"`
@@ -604,7 +1004,7 @@ type GetCapacityRequest struct {
 
 func (x *GetCapacityRequest) Reset() {
 	*x = GetCapacityRequest{}
-	mi := &file_freelane_v1_console_proto_msgTypes[11]
+	mi := &file_freelane_v1_console_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -616,7 +1016,7 @@ func (x *GetCapacityRequest) String() string {
 func (*GetCapacityRequest) ProtoMessage() {}
 
 func (x *GetCapacityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_console_proto_msgTypes[11]
+	mi := &file_freelane_v1_console_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -629,7 +1029,7 @@ func (x *GetCapacityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapacityRequest.ProtoReflect.Descriptor instead.
 func (*GetCapacityRequest) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_console_proto_rawDescGZIP(), []int{11}
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetCapacityRequest) GetPool() string {
@@ -649,7 +1049,7 @@ type GetCapacityResponse struct {
 
 func (x *GetCapacityResponse) Reset() {
 	*x = GetCapacityResponse{}
-	mi := &file_freelane_v1_console_proto_msgTypes[12]
+	mi := &file_freelane_v1_console_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -661,7 +1061,7 @@ func (x *GetCapacityResponse) String() string {
 func (*GetCapacityResponse) ProtoMessage() {}
 
 func (x *GetCapacityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_freelane_v1_console_proto_msgTypes[12]
+	mi := &file_freelane_v1_console_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -674,10 +1074,171 @@ func (x *GetCapacityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapacityResponse.ProtoReflect.Descriptor instead.
 func (*GetCapacityResponse) Descriptor() ([]byte, []int) {
-	return file_freelane_v1_console_proto_rawDescGZIP(), []int{12}
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetCapacityResponse) GetFreeSlots() int32 {
+	if x != nil {
+		return x.FreeSlots
+	}
+	return 0
+}
+
+type ListWorkstationsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWorkstationsRequest) Reset() {
+	*x = ListWorkstationsRequest{}
+	mi := &file_freelane_v1_console_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorkstationsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorkstationsRequest) ProtoMessage() {}
+
+func (x *ListWorkstationsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorkstationsRequest.ProtoReflect.Descriptor instead.
+func (*ListWorkstationsRequest) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{21}
+}
+
+type ListWorkstationsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One per platform the actor's workstations offer, free or not.
+	Offers        []*WorkstationOffer `protobuf:"bytes,1,rep,name=offers,proto3" json:"offers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWorkstationsResponse) Reset() {
+	*x = ListWorkstationsResponse{}
+	mi := &file_freelane_v1_console_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorkstationsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorkstationsResponse) ProtoMessage() {}
+
+func (x *ListWorkstationsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorkstationsResponse.ProtoReflect.Descriptor instead.
+func (*ListWorkstationsResponse) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListWorkstationsResponse) GetOffers() []*WorkstationOffer {
+	if x != nil {
+		return x.Offers
+	}
+	return nil
+}
+
+type WorkstationOffer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The pool, which is also the runs-on label.
+	Pool string `protobuf:"bytes,1,opt,name=pool,proto3" json:"pool,omitempty"`
+	// linux, macos or windows.
+	Os string `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
+	// GOARCH, such as amd64 or arm64.
+	Arch      string `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
+	OsVersion string `protobuf:"bytes,4,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	// Jobs it can start now, less the jobs already waiting for it.
+	FreeSlots     int32 `protobuf:"varint,5,opt,name=free_slots,json=freeSlots,proto3" json:"free_slots,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkstationOffer) Reset() {
+	*x = WorkstationOffer{}
+	mi := &file_freelane_v1_console_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkstationOffer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkstationOffer) ProtoMessage() {}
+
+func (x *WorkstationOffer) ProtoReflect() protoreflect.Message {
+	mi := &file_freelane_v1_console_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkstationOffer.ProtoReflect.Descriptor instead.
+func (*WorkstationOffer) Descriptor() ([]byte, []int) {
+	return file_freelane_v1_console_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *WorkstationOffer) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
+func (x *WorkstationOffer) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *WorkstationOffer) GetArch() string {
+	if x != nil {
+		return x.Arch
+	}
+	return ""
+}
+
+func (x *WorkstationOffer) GetOsVersion() string {
+	if x != nil {
+		return x.OsVersion
+	}
+	return ""
+}
+
+func (x *WorkstationOffer) GetFreeSlots() int32 {
 	if x != nil {
 		return x.FreeSlots
 	}
@@ -689,11 +1250,12 @@ var File_freelane_v1_console_proto protoreflect.FileDescriptor
 const file_freelane_v1_console_proto_rawDesc = "" +
 	"\n" +
 	"\x19freelane/v1/console.proto\x12\vfreelane.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x13\n" +
-	"\x11GetSessionRequest\"d\n" +
+	"\x11GetSessionRequest\"\x8f\x01\n" +
 	"\x12GetSessionResponse\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\"\n" +
 	"\rsign_out_path\x18\x02 \x01(\tR\vsignOutPath\x12\x14\n" +
-	"\x05admin\x18\x03 \x01(\bR\x05admin\"\x18\n" +
+	"\x05admin\x18\x03 \x01(\bR\x05admin\x12)\n" +
+	"\x10add_workstations\x18\x04 \x01(\bR\x0faddWorkstations\"\x18\n" +
 	"\x16SignOutEveryoneRequest\"/\n" +
 	"\x17SignOutEveryoneResponse\x12\x14\n" +
 	"\x05ended\x18\x01 \x01(\x03R\x05ended\"T\n" +
@@ -724,23 +1286,62 @@ const file_freelane_v1_console_proto_rawDesc = "" +
 	"agentImage\"$\n" +
 	"\x12RevokeAgentRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x15\n" +
-	"\x13RevokeAgentResponse\"(\n" +
+	"\x13RevokeAgentResponse\"\x16\n" +
+	"\x14GetAgentSetupRequest\"x\n" +
+	"\x15GetAgentSetupResponse\x12\x1d\n" +
+	"\n" +
+	"server_url\x18\x01 \x01(\tR\tserverUrl\x12\x1c\n" +
+	"\tdownloads\x18\x02 \x01(\bR\tdownloads\x12\"\n" +
+	"\fworkstations\x18\x03 \x01(\bR\fworkstations\"4\n" +
+	"\x15GetDeviceLoginRequest\x12\x1b\n" +
+	"\tuser_code\x18\x01 \x01(\tR\buserCode\"\x9b\x01\n" +
+	"\x16GetDeviceLoginResponse\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x0e\n" +
+	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
+	"\x04arch\x18\x03 \x01(\tR\x04arch\x12\x0e\n" +
+	"\x02ip\x18\x04 \x01(\tR\x02ip\x129\n" +
+	"\n" +
+	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"8\n" +
+	"\x19ApproveDeviceLoginRequest\x12\x1b\n" +
+	"\tuser_code\x18\x01 \x01(\tR\buserCode\"\x1c\n" +
+	"\x1aApproveDeviceLoginResponse\"U\n" +
+	"\x11PauseAgentRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
+	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"\x14\n" +
+	"\x12PauseAgentResponse\"(\n" +
 	"\x12GetCapacityRequest\x12\x12\n" +
 	"\x04pool\x18\x01 \x01(\tR\x04pool\"4\n" +
 	"\x13GetCapacityResponse\x12\x1d\n" +
 	"\n" +
-	"free_slots\x18\x01 \x01(\x05R\tfreeSlots2\xc1\x01\n" +
+	"free_slots\x18\x01 \x01(\x05R\tfreeSlots\"\x19\n" +
+	"\x17ListWorkstationsRequest\"Q\n" +
+	"\x18ListWorkstationsResponse\x125\n" +
+	"\x06offers\x18\x01 \x03(\v2\x1d.freelane.v1.WorkstationOfferR\x06offers\"\x88\x01\n" +
+	"\x10WorkstationOffer\x12\x12\n" +
+	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x0e\n" +
+	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
+	"\x04arch\x18\x03 \x01(\tR\x04arch\x12\x1d\n" +
+	"\n" +
+	"os_version\x18\x04 \x01(\tR\tosVersion\x12\x1d\n" +
+	"\n" +
+	"free_slots\x18\x05 \x01(\x05R\tfreeSlots2\xc1\x01\n" +
 	"\x0eSessionService\x12O\n" +
 	"\n" +
 	"GetSession\x12\x1e.freelane.v1.GetSessionRequest\x1a\x1f.freelane.v1.GetSessionResponse\"\x00\x12^\n" +
 	"\x0fSignOutEveryone\x12#.freelane.v1.SignOutEveryoneRequest\x1a$.freelane.v1.SignOutEveryoneResponse\"\x002n\n" +
 	"\fAuditService\x12^\n" +
-	"\x0fListAuditEvents\x12#.freelane.v1.ListAuditEventsRequest\x1a$.freelane.v1.ListAuditEventsResponse\"\x002\xd5\x01\n" +
+	"\x0fListAuditEvents\x12#.freelane.v1.ListAuditEventsRequest\x1a$.freelane.v1.ListAuditEventsResponse\"\x002\xc6\x04\n" +
 	"\rAgentsService\x12p\n" +
 	"\x15CreateEnrollmentToken\x12).freelane.v1.CreateEnrollmentTokenRequest\x1a*.freelane.v1.CreateEnrollmentTokenResponse\"\x00\x12R\n" +
-	"\vRevokeAgent\x12\x1f.freelane.v1.RevokeAgentRequest\x1a .freelane.v1.RevokeAgentResponse\"\x002e\n" +
+	"\vRevokeAgent\x12\x1f.freelane.v1.RevokeAgentRequest\x1a .freelane.v1.RevokeAgentResponse\"\x00\x12X\n" +
+	"\rGetAgentSetup\x12!.freelane.v1.GetAgentSetupRequest\x1a\".freelane.v1.GetAgentSetupResponse\"\x00\x12[\n" +
+	"\x0eGetDeviceLogin\x12\".freelane.v1.GetDeviceLoginRequest\x1a#.freelane.v1.GetDeviceLoginResponse\"\x00\x12g\n" +
+	"\x12ApproveDeviceLogin\x12&.freelane.v1.ApproveDeviceLoginRequest\x1a'.freelane.v1.ApproveDeviceLoginResponse\"\x00\x12O\n" +
+	"\n" +
+	"PauseAgent\x12\x1e.freelane.v1.PauseAgentRequest\x1a\x1f.freelane.v1.PauseAgentResponse\"\x002\xc8\x01\n" +
 	"\x0fCapacityService\x12R\n" +
-	"\vGetCapacity\x12\x1f.freelane.v1.GetCapacityRequest\x1a .freelane.v1.GetCapacityResponse\"\x00BOZMgithub.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1b\x06proto3"
+	"\vGetCapacity\x12\x1f.freelane.v1.GetCapacityRequest\x1a .freelane.v1.GetCapacityResponse\"\x00\x12a\n" +
+	"\x10ListWorkstations\x12$.freelane.v1.ListWorkstationsRequest\x1a%.freelane.v1.ListWorkstationsResponse\"\x00BOZMgithub.com/thoughts-on-things/freelane-ci/internal/api/freelane/v1;freelanev1b\x06proto3"
 
 var (
 	file_freelane_v1_console_proto_rawDescOnce sync.Once
@@ -754,7 +1355,7 @@ func file_freelane_v1_console_proto_rawDescGZIP() []byte {
 	return file_freelane_v1_console_proto_rawDescData
 }
 
-var file_freelane_v1_console_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_freelane_v1_console_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_freelane_v1_console_proto_goTypes = []any{
 	(*GetSessionRequest)(nil),             // 0: freelane.v1.GetSessionRequest
 	(*GetSessionResponse)(nil),            // 1: freelane.v1.GetSessionResponse
@@ -767,31 +1368,55 @@ var file_freelane_v1_console_proto_goTypes = []any{
 	(*CreateEnrollmentTokenResponse)(nil), // 8: freelane.v1.CreateEnrollmentTokenResponse
 	(*RevokeAgentRequest)(nil),            // 9: freelane.v1.RevokeAgentRequest
 	(*RevokeAgentResponse)(nil),           // 10: freelane.v1.RevokeAgentResponse
-	(*GetCapacityRequest)(nil),            // 11: freelane.v1.GetCapacityRequest
-	(*GetCapacityResponse)(nil),           // 12: freelane.v1.GetCapacityResponse
-	(*timestamppb.Timestamp)(nil),         // 13: google.protobuf.Timestamp
+	(*GetAgentSetupRequest)(nil),          // 11: freelane.v1.GetAgentSetupRequest
+	(*GetAgentSetupResponse)(nil),         // 12: freelane.v1.GetAgentSetupResponse
+	(*GetDeviceLoginRequest)(nil),         // 13: freelane.v1.GetDeviceLoginRequest
+	(*GetDeviceLoginResponse)(nil),        // 14: freelane.v1.GetDeviceLoginResponse
+	(*ApproveDeviceLoginRequest)(nil),     // 15: freelane.v1.ApproveDeviceLoginRequest
+	(*ApproveDeviceLoginResponse)(nil),    // 16: freelane.v1.ApproveDeviceLoginResponse
+	(*PauseAgentRequest)(nil),             // 17: freelane.v1.PauseAgentRequest
+	(*PauseAgentResponse)(nil),            // 18: freelane.v1.PauseAgentResponse
+	(*GetCapacityRequest)(nil),            // 19: freelane.v1.GetCapacityRequest
+	(*GetCapacityResponse)(nil),           // 20: freelane.v1.GetCapacityResponse
+	(*ListWorkstationsRequest)(nil),       // 21: freelane.v1.ListWorkstationsRequest
+	(*ListWorkstationsResponse)(nil),      // 22: freelane.v1.ListWorkstationsResponse
+	(*WorkstationOffer)(nil),              // 23: freelane.v1.WorkstationOffer
+	(*timestamppb.Timestamp)(nil),         // 24: google.protobuf.Timestamp
 }
 var file_freelane_v1_console_proto_depIdxs = []int32{
 	6,  // 0: freelane.v1.ListAuditEventsResponse.events:type_name -> freelane.v1.AuditEvent
-	13, // 1: freelane.v1.AuditEvent.at:type_name -> google.protobuf.Timestamp
-	13, // 2: freelane.v1.CreateEnrollmentTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	0,  // 3: freelane.v1.SessionService.GetSession:input_type -> freelane.v1.GetSessionRequest
-	2,  // 4: freelane.v1.SessionService.SignOutEveryone:input_type -> freelane.v1.SignOutEveryoneRequest
-	4,  // 5: freelane.v1.AuditService.ListAuditEvents:input_type -> freelane.v1.ListAuditEventsRequest
-	7,  // 6: freelane.v1.AgentsService.CreateEnrollmentToken:input_type -> freelane.v1.CreateEnrollmentTokenRequest
-	9,  // 7: freelane.v1.AgentsService.RevokeAgent:input_type -> freelane.v1.RevokeAgentRequest
-	11, // 8: freelane.v1.CapacityService.GetCapacity:input_type -> freelane.v1.GetCapacityRequest
-	1,  // 9: freelane.v1.SessionService.GetSession:output_type -> freelane.v1.GetSessionResponse
-	3,  // 10: freelane.v1.SessionService.SignOutEveryone:output_type -> freelane.v1.SignOutEveryoneResponse
-	5,  // 11: freelane.v1.AuditService.ListAuditEvents:output_type -> freelane.v1.ListAuditEventsResponse
-	8,  // 12: freelane.v1.AgentsService.CreateEnrollmentToken:output_type -> freelane.v1.CreateEnrollmentTokenResponse
-	10, // 13: freelane.v1.AgentsService.RevokeAgent:output_type -> freelane.v1.RevokeAgentResponse
-	12, // 14: freelane.v1.CapacityService.GetCapacity:output_type -> freelane.v1.GetCapacityResponse
-	9,  // [9:15] is the sub-list for method output_type
-	3,  // [3:9] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	24, // 1: freelane.v1.AuditEvent.at:type_name -> google.protobuf.Timestamp
+	24, // 2: freelane.v1.CreateEnrollmentTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	24, // 3: freelane.v1.GetDeviceLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
+	24, // 4: freelane.v1.PauseAgentRequest.until:type_name -> google.protobuf.Timestamp
+	23, // 5: freelane.v1.ListWorkstationsResponse.offers:type_name -> freelane.v1.WorkstationOffer
+	0,  // 6: freelane.v1.SessionService.GetSession:input_type -> freelane.v1.GetSessionRequest
+	2,  // 7: freelane.v1.SessionService.SignOutEveryone:input_type -> freelane.v1.SignOutEveryoneRequest
+	4,  // 8: freelane.v1.AuditService.ListAuditEvents:input_type -> freelane.v1.ListAuditEventsRequest
+	7,  // 9: freelane.v1.AgentsService.CreateEnrollmentToken:input_type -> freelane.v1.CreateEnrollmentTokenRequest
+	9,  // 10: freelane.v1.AgentsService.RevokeAgent:input_type -> freelane.v1.RevokeAgentRequest
+	11, // 11: freelane.v1.AgentsService.GetAgentSetup:input_type -> freelane.v1.GetAgentSetupRequest
+	13, // 12: freelane.v1.AgentsService.GetDeviceLogin:input_type -> freelane.v1.GetDeviceLoginRequest
+	15, // 13: freelane.v1.AgentsService.ApproveDeviceLogin:input_type -> freelane.v1.ApproveDeviceLoginRequest
+	17, // 14: freelane.v1.AgentsService.PauseAgent:input_type -> freelane.v1.PauseAgentRequest
+	19, // 15: freelane.v1.CapacityService.GetCapacity:input_type -> freelane.v1.GetCapacityRequest
+	21, // 16: freelane.v1.CapacityService.ListWorkstations:input_type -> freelane.v1.ListWorkstationsRequest
+	1,  // 17: freelane.v1.SessionService.GetSession:output_type -> freelane.v1.GetSessionResponse
+	3,  // 18: freelane.v1.SessionService.SignOutEveryone:output_type -> freelane.v1.SignOutEveryoneResponse
+	5,  // 19: freelane.v1.AuditService.ListAuditEvents:output_type -> freelane.v1.ListAuditEventsResponse
+	8,  // 20: freelane.v1.AgentsService.CreateEnrollmentToken:output_type -> freelane.v1.CreateEnrollmentTokenResponse
+	10, // 21: freelane.v1.AgentsService.RevokeAgent:output_type -> freelane.v1.RevokeAgentResponse
+	12, // 22: freelane.v1.AgentsService.GetAgentSetup:output_type -> freelane.v1.GetAgentSetupResponse
+	14, // 23: freelane.v1.AgentsService.GetDeviceLogin:output_type -> freelane.v1.GetDeviceLoginResponse
+	16, // 24: freelane.v1.AgentsService.ApproveDeviceLogin:output_type -> freelane.v1.ApproveDeviceLoginResponse
+	18, // 25: freelane.v1.AgentsService.PauseAgent:output_type -> freelane.v1.PauseAgentResponse
+	20, // 26: freelane.v1.CapacityService.GetCapacity:output_type -> freelane.v1.GetCapacityResponse
+	22, // 27: freelane.v1.CapacityService.ListWorkstations:output_type -> freelane.v1.ListWorkstationsResponse
+	17, // [17:28] is the sub-list for method output_type
+	6,  // [6:17] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_freelane_v1_console_proto_init() }
@@ -805,7 +1430,7 @@ func file_freelane_v1_console_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_freelane_v1_console_proto_rawDesc), len(file_freelane_v1_console_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

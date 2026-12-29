@@ -93,9 +93,15 @@ func (j *Janitor) Sweep(ctx context.Context) error {
 	}
 	dispatch.DeregisterUnused(ctx, j.store, j.github, gone, j.logger)
 
+	pruned, err := j.store.PruneWorkstationPools(ctx)
+	errs = append(errs, err)
+	for _, p := range pruned {
+		j.logger.Info("removed workstation pool no machine offers", "pool", p)
+	}
 	errs = append(errs,
 		j.store.ExpireUnstartedJobs(ctx, now.Add(-UnstartedJobAge), now),
 		j.store.Expire(ctx, now, now.Add(-j.cfg.JobRetention)),
+		j.store.DeleteExpiredDeviceLogins(ctx, now),
 		j.deleteRetiredScaleSets(ctx))
 	if j.cfg.Archives != nil {
 		errs = append(errs, j.evictCache(ctx, now))

@@ -35,7 +35,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
-	if err := db.SyncPools(ctx, cfg.Pools); err != nil {
+	if err := db.SyncPools(ctx, cfg.Pools, cfg.Workstations); err != nil {
 		return err
 	}
 
@@ -65,8 +65,12 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		}
 	}
 	guard := auth.New(authCfg, db, time.Now, logger)
-	services := console.New(db, app, github.NewOIDC(github.ActionsIssuer, cfg.PublicURL.String(), client, time.Now), guard, cfg.AgentSetup, time.Now, logger)
-	handler := Handler(db, dispatch.New(db, app, arch, time.Now, logger), services, guard, limits)
+	downloads := newDownloads(cfg.AgentSetup)
+	cfg.AgentSetup.Installable = downloads.Available()
+	services := console.New(db, app, github.NewOIDC(github.ActionsIssuer, cfg.PublicURL.String(), client, time.Now), guard, cfg.AgentSetup,
+		cfg.Workstations, time.Now, logger)
+	agents := dispatch.New(db, app, dispatch.Config{Archives: arch, Workstations: cfg.Workstations, PublicURL: cfg.PublicURL.String()}, time.Now, logger)
+	handler := Handler(db, agents, services, guard, limits, downloads)
 
 	// Background work must end before the database closes: the pool manager
 	// releases its leases and closes its message sessions on the way out.
@@ -77,7 +81,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	defer cancel()
 	background.Go(func() { db.Listen(ctx, func(err error) { logger.Error("listening for changes", "error", err) }) })
 	background.Go(func() {
-		pool.NewManager(db, sessions{app}, holder, pool.DefaultTiming, time.Now, logger).Run(ctx, poolNames(cfg.Pools))
+		pool.NewManager(db, sessions{app}, holder, pool.DefaultTiming, time.Now, logger).Run(ctx)
 	})
 	background.Go(func() {
 		janitor.New(janitor.Config{JobRetention: cfg.JobRetention, Archives: arch, CacheMaxSize: cfg.CacheMaxSize}, db, app, holder, time.Now, logger).Run(ctx)
@@ -106,11 +110,14 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 }
 
 // Handler routes every endpoint of the control plane.
-func Handler(db *store.Store, agents *dispatch.Service, services *console.Services, guard *auth.Auth, limits Limits) http.Handler {
+func Handler(db *store.Store, agents *dispatch.Service, services *console.Services, guard *auth.Auth, limits Limits, downloads *Downloads) http.Handler {
 	mux := http.NewServeMux()
 	path, agentAPI := freelanev1connect.NewAgentServiceHandler(agents, connect.WithReadMaxBytes(maxRequestBytes))
 	mux.Handle(path, agentAPI)
 	mux.Handle(freelanev1connect.AgentServiceEnrollProcedure, guard.Limit(limits.Enroll, agentAPI))
+	mux.Handle(freelanev1connect.AgentServiceStartDeviceLoginProcedure, guard.Limit(limits.Enroll, agentAPI))
+	mux.Handle(freelanev1connect.AgentServiceFinishDeviceLoginProcedure, guard.Limit(limits.DevicePoll, agentAPI))
+	mux.Handle("GET /agent/", guard.Limit(limits.Download, downloads))
 	small := connect.WithReadMaxBytes(maxConsoleMessage)
 	path, capacity := freelanev1connect.NewCapacityServiceHandler(services, small)
 	mux.Handle(path, guard.Limit(limits.Capacity, services.VerifyWorkflow(limits.CapacityRepo, capacity)))
@@ -151,14 +158,6 @@ func replicaID() (string, error) {
 		return "", fmt.Errorf("reading hostname: %w", err)
 	}
 	return host + "-" + strings.ToLower(rand.Text()[:6]), nil
-}
-
-func poolNames(pools []store.Pool) []string {
-	names := make([]string, len(pools))
-	for i, p := range pools {
-		names[i] = p.Name
-	}
-	return names
 }
 
 // signIn joins the OAuth exchange and the App's membership check for auth.

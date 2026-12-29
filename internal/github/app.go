@@ -27,6 +27,9 @@ const DefaultAPIURL = "https://api.github.com"
 // ErrNotFound is GitHub answering 404.
 var ErrNotFound = errors.New("not found on GitHub")
 
+// ErrForbidden is GitHub answering 403, usually a permission the App lacks.
+var ErrForbidden = errors.New("forbidden by GitHub")
+
 var systemInfo = scaleset.SystemInfo{System: "freelane", Subsystem: "freelane-server"}
 
 // App is the GitHub App. It caches installations, tokens and scale set
@@ -299,6 +302,9 @@ func send(client *http.Client, req *http.Request, out any) error {
 		var failure struct{ Message string }
 		// The message only adds detail; the status alone is still an error.
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&failure)
+		if resp.StatusCode == http.StatusForbidden {
+			return fmt.Errorf("%w: %s", ErrForbidden, failure.Message)
+		}
 		return fmt.Errorf("GitHub answered %s: %s", resp.Status, failure.Message)
 	}
 	if out == nil {

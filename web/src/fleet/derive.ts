@@ -3,6 +3,7 @@
 import { create } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { Away } from "../gen/freelane/v1/agent_pb";
 import {
   type Agent,
   AgentSchema,
@@ -25,7 +26,14 @@ export interface Verdict {
   sub: string;
 }
 
-export type JobState = "waiting" | "running" | "passed" | "failed" | "canceled" | "finished";
+export type JobState =
+  | "waiting"
+  | "running"
+  | "passed"
+  | "failed"
+  | "canceled"
+  | "refused"
+  | "finished";
 
 export const ms = (t: Timestamp | undefined): number | undefined =>
   t ? timestampMs(t) : undefined;
@@ -52,6 +60,9 @@ export function jobState(job: Job): JobState {
       case "canceled":
       case "cancelled":
         return "canceled";
+      // A workstation turned it down as not its owner's own.
+      case "refused":
+        return "refused";
       default:
         return "finished";
     }
@@ -322,6 +333,13 @@ export function jobVerdict(job: Job, fleet: Fleet, now: number): Verdict {
             ? `It got a machine in ${waited}, so the cause is in the job. Its log is on GitHub.`
             : "Check the job log on GitHub.",
       };
+    case "refused":
+      return {
+        tone: "attn",
+        label: "Refused",
+        title: "Not its workstation owner's job",
+        sub: "Workstations take only their owner's own pushes and pull requests, so it never reached the computer. It stays queued on GitHub: cancel it there, and run it elsewhere.",
+      };
     case "canceled":
       return {
         tone: "ok",
@@ -346,6 +364,8 @@ const troubleshooting =
 
 export function remedy(problem: Problem, fleet: Fleet): Remedy {
   const pool = fleet.pools.find((p) => p.name === problem.pool);
+  // A workstation that's away comes back by itself; no one adds a machine for it.
+  if (pool?.owner) return { kind: "machines", label: "See workstations" };
   switch (problem.kind) {
     case Problem_Kind.NO_AGENT:
       return {
@@ -587,4 +607,42 @@ export function agentCommand(c: AgentCommand): string {
     "  -v freelane:/var/lib/freelane",
     `  ${c.image || "ghcr.io/thoughts-on-things/freelane-agent:<version>"}`,
   ].join(" \\\n");
+}
+
+// Workstations are people's own computers, which run only their owner's jobs.
+export const isWorkstation = (agent: Agent) => agent.owner !== "";
+
+// mayManage says whether the signed-in person may pause or remove a machine:
+// admins any, everyone their own workstations.
+export const mayManage = (agent: Agent, login: string | undefined, admin: boolean) =>
+  admin || (isWorkstation(agent) && !!login && agent.owner.toLowerCase() === login.toLowerCase());
+
+// A pause longer than this lasts until its owner resumes it.
+const untilResumed = 365 * 24 * 3_600_000;
+
+// availability says whether an online workstation takes jobs now, and if not, why.
+export function availability(agent: Agent, now: number): { tone: Tone; text: string } {
+  const paused = ms(agent.pausedUntil);
+  if (paused !== undefined && paused > now) {
+    return {
+      tone: "attn",
+      text: paused - now > untilResumed ? "Paused until resumed" : `Paused until ${clock(paused)}`,
+    };
+  }
+  if (agent.away === Away.ON_BATTERY)
+    return { tone: "attn", text: "On battery · takes jobs once plugged in" };
+  if (agent.away === Away.IN_USE) return { tone: "attn", text: "In use · takes jobs once idle" };
+  return { tone: "ok", text: "Takes jobs" };
+}
+
+// pauseUntil is when a pause chosen now ends: after hours, or until resumed.
+export const pauseUntil = (now: number, hours?: number) =>
+  now + (hours === undefined ? 100 * untilResumed : hours * 3_600_000);
+
+// installCommands are what a person runs on their computer to make it a workstation.
+export function installCommands(serverUrl: string) {
+  return {
+    unix: `curl -fsSL ${serverUrl}/agent/install.sh | sh`,
+    windows: `irm ${serverUrl}/agent/install.ps1 | iex`,
+  };
 }

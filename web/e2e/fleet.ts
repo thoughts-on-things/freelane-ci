@@ -154,6 +154,35 @@ export function busyFleet() {
   };
 }
 
+// workstationFleet adds mona's laptop, running on battery, to the busy fleet.
+export function workstationFleet() {
+  const fleet = busyFleet();
+  const pools: object[] = [...fleet.pools];
+  const agents: object[] = [...fleet.agents];
+  pools.push({
+    name: "mona-macos26-arm64",
+    scope: "my-org",
+    arch: "arm64",
+    maxRunners: 2,
+    listening: true,
+    owner: "mona",
+  });
+  agents.push({
+    id: "w1",
+    name: "octobook",
+    arch: "arm64",
+    slots: 2,
+    pools: ["mona-macos26-arm64"],
+    version: "v1.0.0",
+    online: true,
+    lastSeenAt: iso(5),
+    createdAt: iso(3600),
+    owner: "mona",
+    away: "AWAY_ON_BATTERY",
+  });
+  return { ...fleet, pools, agents };
+}
+
 function frame(flags: number, json: unknown): Buffer {
   const body = Buffer.from(JSON.stringify(json));
   const head = Buffer.alloc(5);
@@ -193,10 +222,11 @@ export async function serveUnary(page: Page, method: string, body: unknown) {
 }
 
 // signIn answers the session call as the control plane does for a GitHub user.
-export async function signIn(page: Page, admin: boolean) {
+export async function signIn(page: Page, admin: boolean, addWorkstations = false) {
   await serveUnary(page, "SessionService/GetSession", {
     login: admin ? "octocat" : "mona",
     signOutPath: "/auth/logout",
     admin,
+    addWorkstations,
   });
 }

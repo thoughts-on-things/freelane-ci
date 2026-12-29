@@ -16,6 +16,8 @@
 - Live dashboard with GitHub or proxy sign-in, viewer and admin roles, an audit
   log, and its API, hardened for a public address
 - Built-in Actions cache for self-hosted pools on S3-compatible storage
+- Workstations: people's own Macs, Windows and Linux computers run their own
+  jobs in a fresh container or VM, after GitHub's free minutes
 
 ## Next
 

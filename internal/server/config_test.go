@@ -76,7 +76,7 @@ func TestLoadAgentSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := console.AgentSetup{URL: "https://agents.example.com", Image: "ghcr.io/thoughts-on-things/freelane-agent:sha-abc1234"}
+	want := console.AgentSetup{URL: "https://agents.example.com", Image: "ghcr.io/thoughts-on-things/freelane-agent:sha-abc1234", Downloads: "/usr/share/freelane/agents"}
 	if cfg.AgentSetup != want {
 		t.Fatalf("agent setup = %+v, want %+v", cfg.AgentSetup, want)
 	}
@@ -107,8 +107,8 @@ func TestExamplePoolsFileLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Pools) != 2 || cfg.Pools[1].Arch != "arm64" {
-		t.Fatalf("pools = %+v, want an amd64 and an arm64 pool", cfg.Pools)
+	if len(cfg.Pools) != 2 || cfg.Pools[1].Arch != "arm64" || cfg.Workstations == nil || cfg.Workstations.Scope != "my-org" {
+		t.Fatalf("pools = %+v, workstations %+v, want an amd64 and an arm64 pool and workstations", cfg.Pools, cfg.Workstations)
 	}
 }
 
@@ -149,6 +149,10 @@ func TestLoadRejects(t *testing.T) {
 		"bad arch":              {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    arch: x86\n    max_runners: 1\n"}, "arch"},
 		"min above max":         {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    min_runners: 2\n    max_runners: 1\n"}, "max_runners"},
 		"bad memory":            {map[string]string{"FREELANE_POOLS_YAML": "pools:\n  a:\n    scope: o\n    memory: lots\n    max_runners: 1\n"}, "memory"},
+		"workstations scope":    {map[string]string{"FREELANE_POOLS_YAML": "workstations:\n  scope: a b\n"}, "workstations: scope"},
+		"workstations enroll":   {map[string]string{"FREELANE_POOLS_YAML": "workstations:\n  scope: o\n  enroll: everyone\n"}, "enroll"},
+		"workstations by proxy": {map[string]string{"FREELANE_AUTH": "proxy", "FREELANE_ADMINS": "a", "FREELANE_POOLS_YAML": "workstations:\n  scope: o\n"}, "FREELANE_AUTH=github"},
+		"workstations runners":  {map[string]string{"FREELANE_POOLS_YAML": "workstations:\n  scope: o\n  max_runners: -1\n"}, "max_runners"},
 	}
 	for name, c := range cases {
 		_, err := Load(env(c.env), noFile, version)
@@ -158,6 +162,34 @@ func TestLoadRejects(t *testing.T) {
 	}
 	if _, err := Load(env(map[string]string{"FREELANE_PUBLIC_URL": "http://localhost:5173"}), noFile, version); err != nil {
 		t.Errorf("http on localhost: %v", err)
+	}
+}
+
+func TestLoadWorkstations(t *testing.T) {
+	cases := map[string]struct {
+		yaml string
+		want store.Workstations
+	}{
+		"defaults": {"workstations:\n  scope: my-org\n",
+			store.Workstations{Scope: "my-org", RunnerGroupID: 1, MaxRunners: 4, Image: RunnerImage(version)}},
+		"set": {"workstations:\n  scope: my-org\n  runner_group_id: 3\n  max_runners: 2\n  image: runner:1\n  enroll: admins\n",
+			store.Workstations{Scope: "my-org", RunnerGroupID: 3, MaxRunners: 2, Image: "runner:1", AdminsOnly: true}},
+	}
+	for name, c := range cases {
+		cfg, err := Load(env(map[string]string{"FREELANE_POOLS_YAML": c.yaml}), noFile, version)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(cfg.Pools) != 0 || cfg.Workstations == nil || *cfg.Workstations != c.want {
+			t.Errorf("%s: pools %v, workstations %+v, want none and %+v", name, cfg.Pools, cfg.Workstations, c.want)
+		}
+	}
+	cfg, err := Load(env(nil), noFile, version)
+	if err != nil || cfg.Workstations != nil {
+		t.Fatalf("without the block: workstations %+v, err %v", cfg.Workstations, err)
+	}
+	if _, err := Load(env(map[string]string{"FREELANE_POOLS_YAML": "workstations:\n  scope: o\n"}), noFile, "dev"); err == nil || !strings.Contains(err.Error(), "set image") {
+		t.Fatalf("dev build without an image: %v", err)
 	}
 }
 
@@ -189,9 +221,8 @@ func TestSchemaMatchesPoolFile(t *testing.T) {
 			} `json:"pools"`
 		} `json:"properties"`
 		Defs struct {
-			Pool struct {
-				Properties map[string]json.RawMessage `json:"properties"`
-			} `json:"pool"`
+			Pool         schemaObject `json:"pool"`
+			Workstations schemaObject `json:"workstations"`
 		} `json:"$defs"`
 	}
 	if err := json.Unmarshal(data, &schema); err != nil {
@@ -200,18 +231,34 @@ func TestSchemaMatchesPoolFile(t *testing.T) {
 	if got := schema.Properties.Pools.PropertyNames.Pattern; got != protocol.PoolName.String() {
 		t.Errorf("schema pool name pattern %q, Go %q", got, protocol.PoolName)
 	}
-	var inSchema, inGo []string
-	for name := range schema.Defs.Pool.Properties {
-		inSchema = append(inSchema, name)
+	sameFields(t, "pool", schema.Defs.Pool, reflect.TypeFor[poolSpec]())
+	sameFields(t, "workstations", schema.Defs.Workstations, reflect.TypeFor[workstationSpec]())
+	var top []string
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[poolFile]()) {
+		top = append(top, f.Tag.Get("yaml"))
 	}
-	fields := reflect.TypeFor[poolSpec]()
-	for i := range fields.NumField() {
-		inGo = append(inGo, fields.Field(i).Tag.Get("yaml"))
+	if !slices.Equal(top, []string{"pools", "workstations"}) {
+		t.Fatalf("pools file keys %v: add the new one to the schema and this test", top)
+	}
+}
+
+type schemaObject struct {
+	Properties map[string]json.RawMessage `json:"properties"`
+}
+
+func sameFields(t *testing.T, name string, def schemaObject, spec reflect.Type) {
+	t.Helper()
+	var inSchema, inGo []string
+	for field := range def.Properties {
+		inSchema = append(inSchema, field)
+	}
+	for i := range spec.NumField() {
+		inGo = append(inGo, spec.Field(i).Tag.Get("yaml"))
 	}
 	slices.Sort(inSchema)
 	slices.Sort(inGo)
 	if !slices.Equal(inSchema, inGo) {
-		t.Fatalf("schema has %v, the Go pool spec %v", inSchema, inGo)
+		t.Errorf("schema %s has %v, the Go spec %v", name, inSchema, inGo)
 	}
 }
 
