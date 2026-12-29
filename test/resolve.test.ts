@@ -16,6 +16,7 @@ const baseConfig: FreelaneConfig = {
     blacksmith: { enabled: true, free_minutes_per_month: 3000 },
     ubicloud: { enabled: true, free_credit_usd_per_month: 2 },
     warpbuild: { enabled: true, free_credit_usd_per_month: 10 },
+    zipline: { enabled: true, unit_minutes_per_month: 12000 },
     namespace: { enabled: true, unit_minutes_per_month: 100000 }
   },
   jobs: {
@@ -95,6 +96,24 @@ describe("resolveFreelane", () => {
     expect(decision.quotaBurn).toBe(40);
   });
 
+  it("burns Zipline quota per vCPU-minute", () => {
+    const jobs: FreelaneConfig["jobs"] = { test: { os: "linux", min_vcpu: 8, estimate_minutes: 10, providers: ["zipline"] } };
+    const usd = { ...baseConfig.providers, zipline: { enabled: true, free_credit_usd_per_month: 12 } };
+
+    expect(resolveFreelane({ ...baseConfig, jobs }, "test").quotaBurn).toBe(80);
+    expect(resolveFreelane({ ...baseConfig, jobs, providers: usd }, "test").quotaBurn).toBe(0.08);
+  });
+
+  it.each<JobConfig>([
+    { os: "linux", arch: "arm64" },
+    { os: "macos" },
+    { os: "linux", os_version: "22.04" }
+  ])("skips Zipline for %j", (job) => {
+    const config: FreelaneConfig = { ...baseConfig, jobs: { test: { ...job, providers: ["zipline", "github"] } } };
+
+    expect(resolveFreelane(config, "test").provider).toBe("github");
+  });
+
   it("supports Namespace macOS labels", () => {
     const config: FreelaneConfig = {
       ...baseConfig,
@@ -153,6 +172,8 @@ describe("resolveFreelane", () => {
     ["ubicloud", { os: "linux", arch: "arm64", os_version: "22.04" }, "ubicloud-standard-2-arm-ubuntu-2204"],
     ["warpbuild", { os: "macos", os_version: "26" }, "warp-macos-26-arm64-6x"],
     ["warpbuild", { os: "windows", os_version: "2025" }, "warp-windows-2025-x64-4x"],
+    ["zipline", { os: "linux" }, "zipline-2vcpu"],
+    ["zipline", { os: "linux", os_version: "26.04", min_vcpu: 20 }, "zipline-24vcpu-ubuntu-2604"],
     ["namespace", { os: "macos", os_version: "26" }, "nscloud-macos-tahoe-arm64-6x14"],
     ["namespace", { os: "linux", os_version: "26.04" }, "nscloud-ubuntu-26.04-amd64-2x4"]
   ])("picks the %s image for %j", (provider, job, runner) => {

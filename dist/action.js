@@ -35352,6 +35352,7 @@ function inferProvider(labels, runnerName = "", runnerGroupName = "") {
   if (haystack.includes("blacksmith")) return "blacksmith";
   if (haystack.includes("ubicloud")) return "ubicloud";
   if (haystack.includes("warpbuild") || /\bwarp-/.test(haystack)) return "warpbuild";
+  if (haystack.includes("zipline")) return "zipline";
   if (haystack.includes("namespace") || haystack.includes("nscloud")) return "namespace";
   if (labels.some((label) => isGitHubHostedLabel(label))) return "github";
   return "unknown";
@@ -35737,11 +35738,13 @@ function isRecord2(value) {
 // src/providers.ts
 var VCPU_SIZES = [2, 4, 8, 16, 32];
 var MAC_VCPU_SIZES = [6, 12];
+var ZIPLINE_VCPU_SIZES = [2, 4, 8, 16, 24, 28, 32, 48, 64];
 var providerFactories = {
   github: githubRunner,
   blacksmith: blacksmithRunner,
   ubicloud: ubicloudRunner,
   warpbuild: warpbuildRunner,
+  zipline: ziplineRunner,
   namespace: namespaceRunner
 };
 function getRunnerOption(providerId, provider, job, context) {
@@ -35777,6 +35780,10 @@ var IMAGES = {
     "linux-arm64": { latest: "ubuntu-latest-arm64", versions: { "24.04": "ubuntu-2404-arm64", "26.04": "ubuntu-2604-arm64" } },
     "windows-x64": { latest: "windows-latest-x64", versions: { "2022": "windows-2022-x64", "2025": "windows-2025-x64" } },
     "macos-arm64": { latest: "macos-latest-arm64", versions: { "15": "macos-15-arm64", "26": "macos-26-arm64" } }
+  },
+  // Like Ubicloud, Zipline puts the vCPU count first. It has no Ubuntu 22.04 image.
+  zipline: {
+    "linux-x64": { latest: "", versions: { "24.04": "-ubuntu-2404", "26.04": "-ubuntu-2604" } }
   },
   namespace: {
     "linux-x64": { latest: "ubuntu-24.04-amd64", versions: { "22.04": "ubuntu-22.04-amd64", "24.04": "ubuntu-24.04-amd64", "26.04": "ubuntu-26.04-amd64" } },
@@ -35814,6 +35821,12 @@ function warpbuildRunner(provider, job) {
   const vcpu = nearestVcpu(job.min_vcpu, sizes);
   return option("warpbuild", `warp-${image}-${vcpu}x`, vcpu, priceFor("warpbuild", job, vcpu), job, quotaUnitForProvider(provider));
 }
+function ziplineRunner(provider, job) {
+  const image = imageFor("zipline", job);
+  if (image === void 0) return void 0;
+  const vcpu = nearestVcpu(job.min_vcpu, ZIPLINE_VCPU_SIZES);
+  return option("zipline", `zipline-${vcpu}vcpu${image}`, vcpu, priceFor("zipline", job, vcpu), job, quotaUnitForProvider(provider, "unit_minutes"));
+}
 function namespaceRunner(provider, job) {
   if (provider.profile) {
     return option("namespace", `namespace-profile-${provider.profile}`, job.min_vcpu ?? 4, void 0, job, quotaUnitForProvider(provider));
@@ -35830,6 +35843,7 @@ function option(provider, runner, vcpu, unitPriceUsd, job, quotaUnit) {
   return { provider, runner, vcpu, unitPriceUsd, quotaBurn, quotaUnit };
 }
 function unitBurn(provider, os5, arch2, vcpu, minutes) {
+  if (provider === "zipline") return vcpu * minutes;
   if (provider === "namespace") return vcpu * minutes * platformMultiplier(os5);
   if (provider === "blacksmith") return Math.max(1, vcpu / 2) * minutes * blacksmithMultiplier(os5, arch2);
   if (provider === "github") return Math.max(1, vcpu / 2) * minutes * platformMultiplier(os5);
@@ -35859,6 +35873,9 @@ function basePriceFor(provider, os5, arch2) {
   }
   if (provider === "ubicloud") {
     return 125e-5;
+  }
+  if (provider === "zipline") {
+    return 2e-3;
   }
   if (provider === "warpbuild") {
     if (os5 === "linux" && arch2 === "arm64") return 3e-3;

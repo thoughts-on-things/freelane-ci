@@ -27,14 +27,14 @@ Freelane then picks only providers that offer that version, so `paid` and
 fallback rules still apply. A provider without it is skipped, and the job fails
 to route when none has it.
 
-| `os_version` | GitHub | Blacksmith | Ubicloud | WarpBuild | Namespace |
-| --- | --- | --- | --- | --- | --- |
+| `os_version` | GitHub | Blacksmith | Ubicloud | WarpBuild | Namespace | Zipline |
+| --- | --- | --- | --- | --- | --- | --- |
 | macOS `15` | `macos-15`, `macos-15-intel` | `macos-15` | | `macos-15` | `macos-sequoia` |
 | macOS `26` | `macos-26`, `macos-26-intel` | `macos-26` | | `macos-26` | `macos-tahoe` |
 | macOS `27` | `xcode-27` | `macos-27` | | | |
 | Ubuntu `22.04` | yes | yes | yes | x64 only | yes |
-| Ubuntu `24.04` | yes | yes | yes | yes | yes |
-| Ubuntu `26.04` | yes | yes | yes | yes | yes |
+| Ubuntu `24.04` | yes | yes | yes | yes | yes | yes |
+| Ubuntu `26.04` | yes | yes | yes | yes | yes | yes |
 | Windows `2022` | yes | | | yes | yes |
 | Windows `2025` | yes | yes | | yes | |
 
@@ -153,6 +153,24 @@ providers:
     enabled: true
     profile: default
 ```
+
+## Zipline
+
+Generated labels include:
+
+- `zipline-2vcpu`
+- `zipline-8vcpu`
+- `zipline-4vcpu-ubuntu-2604` (`os_version: "26.04"`)
+
+Zipline is Linux x64 only, from 2 to 64 vCPU. Labels without a version run
+Ubuntu 24.04; there is no 22.04 image.
+
+One Zipline unit minute is 1 vCPU for one minute, memory included. Each month
+includes 12,000 of them on any size, so set `unit_minutes_per_month: 12000`.
+After that a vCPU-minute costs $0.001, so 2 vCPU is $0.002 per minute.
+
+Sources: [Zipline runner sizes](https://zipline.fast/docs/sizes),
+[Zipline pricing](https://zipline.fast/pricing)
 
 ## Self-hosted
 

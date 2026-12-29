@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.0](https://github.com/thoughts-on-things/freelane-ci/compare/v0.12.1...v0.13.0) (2026-12-29)
+
+
+### Features
+
+* add Zipline as a provider ([#67](https://github.com/thoughts-on-things/freelane-ci/issues/67)) ([815ef3f](https://github.com/thoughts-on-things/freelane-ci/commit/815ef3ff9ab84d0326979659ac4f91aa8932d49a))
+
+
+### Build System
+
+* **deps-dev:** bump vite from 8.3.1 to 8.4.4 ([#66](https://github.com/thoughts-on-things/freelane-ci/issues/66)) ([48bd291](https://github.com/thoughts-on-things/freelane-ci/commit/48bd291357b50e13324e856cc26e036b034d8146))
+
 ## [0.12.1](https://github.com/thoughts-on-things/freelane-ci/compare/v0.12.0...v0.12.1) (2026-12-12)
 
 
